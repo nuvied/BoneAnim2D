@@ -1,0 +1,481 @@
+<Window x:Class="BoneAnim2D.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:BoneAnim2D.Controls"
+        Title="BoneAnim2D — 2D Skeletal Animation Studio"
+        Width="1360" Height="840"
+        MinWidth="960" MinHeight="640"
+        Background="{StaticResource BgDark}"
+        KeyDown="Window_KeyDown">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/> <!-- Menu -->
+            <RowDefinition Height="Auto"/> <!-- Toolbar -->
+            <RowDefinition Height="*"/>    <!-- Main Workspace -->
+            <RowDefinition Height="5"/>    <!-- Splitter -->
+            <RowDefinition Height="220" MinHeight="140"/> <!-- Timeline -->
+        </Grid.RowDefinitions>
+
+        <!-- Menu Bar -->
+        <Menu Grid.Row="0" Padding="4,2">
+            <MenuItem Header="_File">
+                <MenuItem Header="_New Empty Project" Click="NewEmpty_Click"/>
+                <MenuItem Header="Load _Demo Rig" Click="LoadDemo_Click"/>
+                <Separator/>
+                <MenuItem Header="_Open Project..." InputGestureText="Ctrl+O" Click="OpenProject_Click"/>
+                <MenuItem Header="_Save Project" InputGestureText="Ctrl+S" Click="SaveProject_Click"/>
+                <MenuItem Header="Save Project _As..." Click="SaveProjectAs_Click"/>
+                <Separator/>
+                <MenuItem Header="_Export Spritesheet (PNG)..." Click="ExportSpritesheet_Click"/>
+                <MenuItem Header="Export _Pixel Art Spritesheet..." Click="ExportPixelArt_Click"/>
+                <Separator/>
+                <MenuItem Header="E_xit" Click="Exit_Click"/>
+            </MenuItem>
+            <MenuItem Header="_Edit">
+                <MenuItem x:Name="UndoMenuItem" Header="_Undo" InputGestureText="Ctrl+Z" Click="Undo_Click"/>
+                <MenuItem x:Name="RedoMenuItem" Header="_Redo" InputGestureText="Ctrl+Y" Click="Redo_Click"/>
+                <Separator/>
+                <MenuItem Header="Add _Root Bone" Click="AddRootBone_Click"/>
+                <MenuItem Header="Add _Child Bone" Click="AddChildBone_Click"/>
+                <MenuItem Header="_Duplicate Bone (+ Hierarchy)" InputGestureText="Ctrl+D" Click="DuplicateBone_Click"/>
+                <MenuItem Header="_Import Sprite PNG..." Click="ImportSprite_Click"/>
+                <MenuItem Header="Slice from _Packed Texture..." Click="OpenPackedTextureSlicer_Click"/>
+                <Separator/>
+                <MenuItem Header="Set _Keyframe (Selected Bone)" InputGestureText="K" Click="SetKey_Click"/>
+                <MenuItem Header="Key _All Bones" Click="KeyAll_Click"/>
+                <Separator/>
+                <MenuItem Header="Copy Full _Pose" Click="CopyPose_Click"/>
+                <MenuItem Header="Paste Full P_ose" Click="PastePose_Click"/>
+                <MenuItem Header="_Mirror Pose (L ↔ R)" Click="MirrorPose_Click"/>
+                <Separator/>
+                <MenuItem Header="Create _2-Bone IK (from Selected Bone)" Click="AddIkConstraint_Click"/>
+                <MenuItem Header="Flip Active IK _Bend" Click="FlipIkBend_Click"/>
+                <MenuItem Header="Delete Active _IK" Click="DeleteIkConstraint_Click"/>
+            </MenuItem>
+            <MenuItem Header="_View">
+                <MenuItem Header="_Reset Camera" Click="ResetCamera_Click"/>
+                <Separator/>
+                <MenuItem Header="Load _Reference Image..." Click="LoadReferenceImage_Click"/>
+                <MenuItem Header="Clear Reference Image" Click="ClearReferenceImage_Click"/>
+                <MenuItem Header="Set _Ground Line Y..." Click="SetGroundY_Click"/>
+            </MenuItem>
+        </Menu>
+
+        <!-- Main Toolbar -->
+        <Border Grid.Row="1" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="0,1,0,1" Padding="8,5">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Button x:Name="UndoBtn" Content="↶ Undo" ToolTip="Undo (Ctrl+Z)" Click="Undo_Click" Margin="0,0,4,0"/>
+                    <Button x:Name="RedoBtn" Content="↷ Redo" ToolTip="Redo (Ctrl+Y)" Click="Redo_Click" Margin="0,0,12,0"/>
+
+                    <ToggleButton x:Name="SetupModeBtn" Content="Setup Mode" IsChecked="False" Margin="0,0,4,0" Click="SetupModeBtn_Click"/>
+                    <ToggleButton x:Name="AnimateModeBtn" Content="Animate Mode" IsChecked="True" Margin="0,0,6,0" Click="AnimateModeBtn_Click"/>
+                    <ToggleButton x:Name="SpriteGizmoBtn" Content="Sprite Gizmo" ToolTip="Drag sprite offset &amp; orange pivot crosshair directly in viewport" Margin="0,0,10,0" Click="SpriteGizmoBtn_Click"/>
+
+                    <CheckBox x:Name="ShowBonesCheck" Content="Bones" IsChecked="True" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="ShowGridCheck" Content="Grid" IsChecked="True" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="ShowNamesCheck" Content="Labels" IsChecked="True" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="ShowMeshCheck" Content="Mesh/Weights" IsChecked="True" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="ShowOnionSkinCheck" Content="Onion" ToolTip="Show previous (red) and next (green) ghost frames" IsChecked="False" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="ShowGroundCheck" Content="Ground" IsChecked="True" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="TextureFilterCheck" Content="Filter" ToolTip="Uncheck for crisp Nearest-Neighbor pixel art rendering" IsChecked="True" Margin="0,0,10,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <Button Content="Reset View" Click="ResetCamera_Click" Margin="0,0,8,0"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                    <Button Content="Open" Click="OpenProject_Click" Margin="0,0,4,0"/>
+                    <Button Content="Save" Click="SaveProject_Click" Margin="0,0,10,0"/>
+                    <Button Content="Export Spritesheet..." Background="{StaticResource AccentBrush}" Foreground="White" FontWeight="SemiBold" Click="ExportSpritesheet_Click" Margin="0,0,4,0"/>
+                    <Button Content="Pixel Art Export..." Background="#C678DD" Foreground="White" FontWeight="SemiBold" Click="ExportPixelArt_Click"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Main 3-Column Workspace -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="245" MinWidth="180"/>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="270" MinWidth="210"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Panel: Bones & Sprites -->
+            <Border Grid.Column="0" Background="{StaticResource BgPanel}" Padding="8">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="8"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Bone Hierarchy -->
+                    <Grid Grid.Row="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="BONE HIERARCHY" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6"/>
+                        <WrapPanel Grid.Row="1" Margin="0,0,0,6">
+                            <Button Content="+ Root" Click="AddRootBone_Click" Margin="0,0,4,3" Padding="6,3"/>
+                            <Button Content="+ Child" Click="AddChildBone_Click" Margin="0,0,4,3" Padding="6,3"/>
+                            <Button Content="Dup" ToolTip="Duplicate selected bone with its child hierarchy (Ctrl+D)" Click="DuplicateBone_Click" Margin="0,0,4,3" Padding="6,3"/>
+                            <Button Content="+ 2-IK" ToolTip="Create 2-Bone IK constraint using selected bone (lower) and its parent (upper)" Click="AddIkConstraint_Click" Margin="0,0,4,3" Padding="6,3"/>
+                            <Button Content="Flip IK" ToolTip="Flip bend direction of active IK constraint" Click="FlipIkBend_Click" Margin="0,0,4,3" Padding="5,3"/>
+                            <Button Content="Del IK" ToolTip="Delete active IK constraint" Click="DeleteIkConstraint_Click" Margin="0,0,4,3" Padding="5,3"/>
+                            <Button Content="Delete" Click="DeleteBone_Click" Padding="6,3" Margin="0,0,0,3"/>
+                        </WrapPanel>
+                        <ListBox x:Name="BoneListBox" Grid.Row="2" SelectionChanged="BoneListBox_SelectionChanged"
+                                 DisplayMemberPath="DisplayName"/>
+                    </Grid>
+
+                    <!-- Sprites List -->
+                    <Grid Grid.Row="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="SPRITES (Z-ORDER)" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6"/>
+                        <WrapPanel Grid.Row="1" Margin="0,0,0,6">
+                            <Button Content="+ PNG" ToolTip="Import individual PNG sprite(s)" Click="ImportSprite_Click" Margin="0,0,4,3" Padding="6,3"/>
+                            <Button Content="+ Atlas Slice" ToolTip="Import packed texture and pick pieces by rectangle selection" Click="OpenPackedTextureSlicer_Click" Margin="0,0,4,3" Padding="6,3" Background="{StaticResource AccentBrush}" Foreground="White"/>
+                            <Button Content="▲" ToolTip="Move Forward (Z+1)" Click="SpriteZUp_Click" Margin="0,0,2,3" Padding="6,3"/>
+                            <Button Content="▼" ToolTip="Move Back (Z-1)" Click="SpriteZDown_Click" Margin="0,0,4,3" Padding="6,3"/>
+                            <Button Content="Del" Click="DeleteSprite_Click" Padding="6,3" Margin="0,0,0,3"/>
+                        </WrapPanel>
+                        <ListBox x:Name="SpriteListBox" Grid.Row="2" SelectionChanged="SpriteListBox_SelectionChanged"/>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrushDark}"/>
+
+            <!-- Center Panel: Interactive Viewport -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <controls:ViewportCanvas x:Name="Viewport" Grid.Row="0"/>
+                <Border Grid.Row="1" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="0,1,0,0" Padding="8,3">
+                    <TextBlock x:Name="StatusText" FontSize="11" Foreground="{StaticResource TextSecondary}"
+                               Text="Drag Joint: Move | Drag Tip/Body: Rotate | Shift+Tip (Setup): Resize Length | Right/Mid-Drag: Pan | Scroll: Zoom | Space: Play/Pause | K: Set Key"/>
+                </Border>
+            </Grid>
+
+            <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrushDark}"/>
+
+            <!-- Right Panel: Inspector -->
+            <Border Grid.Column="4" Background="{StaticResource BgPanel}" Padding="8">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <!-- Bone Inspector -->
+                        <TextBlock Text="BONE INSPECTOR" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6"/>
+                        <StackPanel x:Name="BoneInspectorPanel">
+                            <TextBlock Text="Name" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                            <TextBox x:Name="BoneNameBox" Margin="0,2,0,6" LostFocus="BoneInspector_Edited" KeyDown="InspectorTextBox_KeyDown"/>
+
+                            <TextBlock Text="Parent Bone" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                            <ComboBox x:Name="BoneParentCombo" Margin="0,2,0,8" SelectionChanged="BoneParentCombo_SelectionChanged"/>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Local X" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="BoneXSpinner" Step="1" Decimals="2" ShowSlider="True" SliderMin="-250" SliderMax="250" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="BoneSpinner_ValueChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Local Y" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="BoneYSpinner" Step="1" Decimals="2" ShowSlider="True" SliderMin="-250" SliderMax="250" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="BoneSpinner_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Rotation (°)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="BoneRotSpinner" Step="1" Minimum="-360" Maximum="360" Decimals="2" ShowSlider="True" SliderMin="-180" SliderMax="180" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="BoneSpinner_ValueChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Length" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="BoneLenSpinner" Step="1" Minimum="4" Maximum="2000" Decimals="1" ShowSlider="True" SliderMin="4" SliderMax="250" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="BoneSpinner_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Scale X" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="BoneScaleXSpinner" Step="0.05" Minimum="-20" Maximum="20" Decimals="2" ShowSlider="True" SliderMin="-3" SliderMax="3" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="BoneSpinner_ValueChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Scale Y" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="BoneScaleYSpinner" Step="0.05" Minimum="-20" Maximum="20" Decimals="2" ShowSlider="True" SliderMin="-3" SliderMax="3" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="BoneSpinner_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+
+                        <Separator Background="{StaticResource BorderBrushDark}" Margin="0,4,0,10"/>
+
+                        <!-- Sprite Inspector -->
+                        <TextBlock Text="SPRITE INSPECTOR" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6"/>
+                        <StackPanel x:Name="SpriteInspectorPanel">
+                            <TextBlock Text="Name" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                            <TextBox x:Name="SpriteNameBox" Margin="0,2,0,6" LostFocus="SpriteInspector_Edited" KeyDown="InspectorTextBox_KeyDown"/>
+
+                            <TextBlock Text="Attached Bone" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                            <ComboBox x:Name="SpriteBoneCombo" Margin="0,2,0,6" SelectionChanged="SpriteBoneCombo_SelectionChanged"/>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Offset X" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="SpriteOffXSpinner" Step="1" Decimals="2" ShowSlider="True" SliderMin="-200" SliderMax="200" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Offset Y" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="SpriteOffYSpinner" Step="1" Decimals="2" ShowSlider="True" SliderMin="-200" SliderMax="200" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Rotation (°)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="SpriteRotSpinner" Step="1" Minimum="-360" Maximum="360" Decimals="2" ShowSlider="True" SliderMin="-180" SliderMax="180" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Z-Order" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="SpriteZSpinner" Step="1" Minimum="-999" Maximum="999" Decimals="0" ShowSlider="True" SliderMin="-20" SliderMax="20" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Scale X" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="SpriteScaleXSpinner" Step="0.05" Minimum="-20" Maximum="20" Decimals="2" ShowSlider="True" SliderMin="-3" SliderMax="3" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Scale Y" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="SpriteScaleYSpinner" Step="0.05" Minimum="-20" Maximum="20" Decimals="2" ShowSlider="True" SliderMin="-3" SliderMax="3" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Pivot X (0..1)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="SpritePivotXSpinner" Step="0.05" Minimum="0" Maximum="1" Decimals="2" ShowSlider="True" SliderMin="0" SliderMax="1" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Pivot Y (0..1)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="SpritePivotYSpinner" Step="0.05" Minimum="0" Maximum="1" Decimals="2" ShowSlider="True" SliderMin="0" SliderMax="1" SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <WrapPanel Margin="0,4,0,8">
+                                <CheckBox x:Name="SpriteVisibleCheck" Content="Visible" IsChecked="True" Margin="0,0,10,0"
+                                          Checked="SpriteInspector_Edited" Unchecked="SpriteInspector_Edited"/>
+                                <Button Content="Key Visibility" ToolTip="Keyframe sprite Visible state at current playhead (for blinking / sprite swapping)"
+                                        Click="KeySpriteVis_Click" Padding="7,2"/>
+                            </WrapPanel>
+
+                            <Separator Background="{StaticResource BorderBrushDark}" Margin="0,2,0,8"/>
+
+                            <!-- Advanced Mesh Deformation, Squash & Skin Weights -->
+                            <TextBlock Text="MESH DEFORM &amp; SKIN WEIGHTS" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource AccentWarning}" Margin="0,0,0,6"/>
+
+                            <CheckBox x:Name="SpriteMeshDeformCheck" Content="Enable Mesh Deform (Bend Bones)" Margin="0,0,0,6"
+                                      Checked="SpriteMeshDeformCheck_Changed" Unchecked="SpriteMeshDeformCheck_Changed"/>
+
+                            <StackPanel x:Name="MeshDeformPanel">
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Mesh Cols" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <controls:NumericSpinner x:Name="MeshColsSpinner" Step="1" Minimum="2" Maximum="24" Decimals="0" ValueChanged="MeshSettingsSpinner_Changed"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Mesh Rows" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <controls:NumericSpinner x:Name="MeshRowsSpinner" Step="1" Minimum="2" Maximum="24" Decimals="0" ValueChanged="MeshSettingsSpinner_Changed"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <CheckBox x:Name="SpriteSquashCheck" Content="Volume Squash / Foreshorten" ToolTip="Automatically bulges/thins sprite perpendicular to bone when scaling bone length" Margin="0,2,0,4"
+                                          Checked="MeshSettings_Changed" Unchecked="MeshSettings_Changed"/>
+
+                                <TextBlock Text="Squash Strength" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                <controls:NumericSpinner x:Name="SquashStrengthSpinner" Step="0.05" Minimum="0" Maximum="2" Decimals="2" ShowSlider="True" SliderMin="0" SliderMax="1.5" Margin="0,0,0,8"
+                                                         SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="MeshSettingsSpinner_Changed"/>
+
+                                <TextBlock Text="Bound Bones (Skin &amp; Weight Area)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4"/>
+                                <WrapPanel Margin="0,0,0,4">
+                                    <Button Content="Auto-Bind" ToolTip="Bind all nearby bones automatically and capture Setup pose" Click="AutoBindBones_Click" Padding="6,2" Margin="0,0,4,3" Background="{StaticResource AccentBrush}" Foreground="White"/>
+                                    <Button Content="+ Selected" ToolTip="Bind currently selected bone" Click="BindSelectedBone_Click" Padding="6,2" Margin="0,0,4,3"/>
+                                    <Button Content="Remove" Click="UnbindBone_Click" Padding="6,2" Margin="0,0,4,3"/>
+                                    <Button Content="Re-Bind" ToolTip="Capture current Setup pose as bind pose" Click="RebindPose_Click" Padding="6,2" Margin="0,0,0,3"/>
+                                </WrapPanel>
+
+                                <ListBox x:Name="BoundBonesListBox" Height="78" Margin="0,0,0,6"
+                                         SelectionChanged="BoundBonesListBox_SelectionChanged"
+                                         DisplayMemberPath="DisplayName"/>
+
+                                <StackPanel x:Name="BindingPropsPanel" Margin="0,0,0,6">
+                                    <TextBlock Text="Weight Area Radius (px)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="WeightRadiusSpinner" Step="5" Minimum="8" Maximum="400" Decimals="1" ShowSlider="True" SliderMin="10" SliderMax="200" Margin="0,0,0,4"
+                                                             SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="BindingSpinner_Changed"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Weight Mult" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                            <controls:NumericSpinner x:Name="WeightMultSpinner" Step="0.1" Minimum="0.05" Maximum="5" Decimals="2" ShowSlider="True" SliderMin="0.1" SliderMax="2.5"
+                                                                     SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="BindingSpinner_Changed"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Falloff" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                            <controls:NumericSpinner x:Name="WeightFalloffSpinner" Step="0.25" Minimum="0.5" Maximum="8" Decimals="2" ShowSlider="True" SliderMin="0.5" SliderMax="6"
+                                                                     SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="MeshSettingsSpinner_Changed"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- Weight Paint Brush -->
+                                <WrapPanel Margin="0,4,0,4">
+                                    <ToggleButton x:Name="WeightPaintModeBtn" Content="Paint Weights" ToolTip="Left-drag in viewport to paint bone weight; Shift+Drag to erase"
+                                                  Padding="8,3" Margin="0,0,4,0" Click="WeightPaintModeBtn_Click"/>
+                                    <Button Content="Clear Paint" ToolTip="Reset manual painted weights back to automatic capsule weights"
+                                            Padding="6,3" Click="ClearPaintedWeights_Click"/>
+                                </WrapPanel>
+
+                                <Grid x:Name="WeightBrushPanel" Margin="0,2,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Brush Radius" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <controls:NumericSpinner x:Name="BrushRadiusSpinner" Step="4" Minimum="6" Maximum="150" Decimals="0" ShowSlider="True" SliderMin="8" SliderMax="100" ValueChanged="BrushSpinner_Changed"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Strength" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <controls:NumericSpinner x:Name="BrushStrengthSpinner" Step="0.05" Minimum="0.05" Maximum="1" Decimals="2" ShowSlider="True" SliderMin="0.05" SliderMax="1" ValueChanged="BrushSpinner_Changed"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <GridSplitter Grid.Row="3" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrushDark}"/>
+
+        <!-- Bottom Panel: Animation Timeline -->
+        <Grid Grid.Row="4" Background="{StaticResource BgPanel}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Timeline Controls Bar -->
+            <Border Grid.Row="0" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="0,0,0,1" Padding="8,5">
+                <StackPanel>
+                    <!-- Row 1: Clip, Frames, FPS, Rescale, Speed, Loop Section -->
+                    <WrapPanel VerticalAlignment="Center" Margin="0,0,0,4">
+                        <TextBlock Text="Clip:" Margin="0,0,4,0" Foreground="{StaticResource TextSecondary}"/>
+                        <ComboBox x:Name="ClipCombo" Width="115" Margin="0,0,4,0" SelectionChanged="ClipCombo_SelectionChanged"/>
+                        <Button Content="+" ToolTip="New Animation Clip" Click="AddClip_Click" Padding="7,3" Margin="0,0,2,0"/>
+                        <Button Content="Rename" Click="RenameClip_Click" Padding="6,3" Margin="0,0,2,0"/>
+                        <Button Content="Del" Click="DeleteClip_Click" Padding="6,3" Margin="0,0,10,0"/>
+
+                        <TextBlock Text="Frames:" Margin="0,0,3,0" Foreground="{StaticResource TextSecondary}"/>
+                        <controls:NumericSpinner x:Name="ClipFramesSpinner" Width="62" Step="1" Minimum="1" Maximum="2400" Decimals="0" Margin="0,0,8,0" ValueChanged="ClipSpinner_ValueChanged"/>
+
+                        <TextBlock Text="FPS:" Margin="0,0,3,0" Foreground="{StaticResource TextSecondary}"/>
+                        <controls:NumericSpinner x:Name="ClipFpsSpinner" Width="54" Step="1" Minimum="1" Maximum="120" Decimals="0" Margin="0,0,6,0" ValueChanged="ClipSpinner_ValueChanged"/>
+
+                        <Button Content="Rescale..." ToolTip="Proportionally scale all keyframes to a new frame length" Click="RescaleClip_Click" Padding="7,3" Margin="0,0,10,0"/>
+
+                        <TextBlock Text="Speed:" Margin="0,0,3,0" Foreground="{StaticResource TextSecondary}"/>
+                        <controls:NumericSpinner x:Name="PlaybackSpeedSpinner" Width="58" Step="0.25" Minimum="0.1" Maximum="4.0" Decimals="2" Margin="0,0,10,0" ValueChanged="PlaybackSpeedSpinner_ValueChanged"/>
+
+                        <CheckBox x:Name="ClipLoopCheck" Content="Loop" IsChecked="True" Margin="0,0,8,0" Checked="ClipSettings_Changed" Unchecked="ClipSettings_Changed"/>
+                        <CheckBox x:Name="LoopRangeCheck" Content="Section:" ToolTip="Loop only between In and Out frames" IsChecked="False" Margin="0,0,4,0" Checked="ClipSettings_Changed" Unchecked="ClipSettings_Changed"/>
+                        <controls:NumericSpinner x:Name="LoopStartSpinner" Width="54" Step="1" Minimum="0" Maximum="2400" Decimals="0" Margin="0,0,3,0" ValueChanged="ClipSpinner_ValueChanged"/>
+                        <TextBlock Text="–" Margin="0,0,3,0" Foreground="{StaticResource TextSecondary}"/>
+                        <controls:NumericSpinner x:Name="LoopEndSpinner" Width="54" Step="1" Minimum="1" Maximum="2400" Decimals="0" ValueChanged="ClipSpinner_ValueChanged"/>
+                    </WrapPanel>
+
+                    <!-- Row 2: Transport, Keyframing, Multi-Select Copy/Paste, Easing -->
+                    <WrapPanel VerticalAlignment="Center">
+                        <Button x:Name="PlayPauseBtn" Content="▶ Play" Width="70" Margin="0,0,4,0" Click="PlayPause_Click"/>
+                        <Button Content="⏹" ToolTip="Stop &amp; Rewind" Click="Stop_Click" Padding="8,4" Margin="0,0,10,0"/>
+
+                        <TextBlock x:Name="TimeReadoutText" Text="0f / 24f (0.00s)" Width="115" FontFamily="Consolas" Foreground="{StaticResource AccentWarning}" Margin="0,0,10,0"/>
+
+                        <ToggleButton x:Name="AutoKeyBtn" Content="Auto-Key" IsChecked="True" Margin="0,0,6,0" Padding="7,3"/>
+                        <Button Content="Set Key (K)" Click="SetKey_Click" Margin="0,0,4,0" Padding="7,3"/>
+                        <Button Content="Key All" Click="KeyAll_Click" Margin="0,0,8,0" Padding="7,3"/>
+
+                        <Button Content="Copy" ToolTip="Copy selected keyframes (Ctrl+C)" Click="CopyKeys_Click" Margin="0,0,4,0" Padding="7,3"/>
+                        <Button Content="Paste" ToolTip="Paste keyframes at playhead (Ctrl+V)" Click="PasteKeys_Click" Margin="0,0,4,0" Padding="7,3"/>
+                        <Button Content="Del Key" ToolTip="Delete selected keyframe(s) (Delete)" Click="DeleteKey_Click" Margin="0,0,8,0" Padding="7,3"/>
+
+                        <Button Content="Copy Pose" ToolTip="Copy all bone poses at current frame" Click="CopyPose_Click" Margin="0,0,3,0" Padding="6,3"/>
+                        <Button Content="Paste Pose" ToolTip="Paste copied pose to current frame" Click="PastePose_Click" Margin="0,0,3,0" Padding="6,3"/>
+                        <Button Content="Mirror L↔R" ToolTip="Mirror pose between Left and Right bones" Click="MirrorPose_Click" Margin="0,0,8,0" Padding="6,3"/>
+
+                        <TextBlock Text="Easing:" Margin="0,0,4,0" Foreground="{StaticResource TextSecondary}"/>
+                        <ComboBox x:Name="EasingCombo" Width="92" SelectionChanged="EasingCombo_SelectionChanged"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Custom Timeline Tracks -->
+            <controls:TimelineControl x:Name="Timeline" Grid.Row="1"/>
+        </Grid>
+    </Grid>
+</Window>

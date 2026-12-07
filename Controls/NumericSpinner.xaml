@@ -1,0 +1,145 @@
+<UserControl x:Class="BoneAnim2D.Controls.NumericSpinner"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="SlimSliderStyle" TargetType="Slider">
+            <Setter Property="Height" Value="14"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center">
+                            <Border Height="3" Background="#2C313A" CornerRadius="1.5" VerticalAlignment="Center"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="3" Background="{StaticResource AccentBrush}" CornerRadius="1.5"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="3" Background="Transparent"/>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="10" Height="10" Focusable="False" Cursor="Hand">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse x:Name="ThumbCircle" Fill="#E6E9EF" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.5"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbCircle" Property="Fill" Value="#FFFFFF"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbCircle" Property="Fill" Value="{StaticResource AccentBrush}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <Border Height="24" Background="{StaticResource BgDark}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="1" CornerRadius="2">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="18"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBox x:Name="InputBox"
+                         Grid.Column="0"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         Foreground="{StaticResource TextPrimary}"
+                         CaretBrush="{StaticResource TextPrimary}"
+                         Padding="4,0,2,0"
+                         VerticalContentAlignment="Center"
+                         LostFocus="InputBox_LostFocus"
+                         PreviewKeyDown="InputBox_PreviewKeyDown"
+                         PreviewMouseWheel="Control_PreviewMouseWheel"/>
+
+                <Grid Grid.Column="1" PreviewMouseWheel="Control_PreviewMouseWheel">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <RepeatButton Grid.Row="0"
+                                  Delay="350" Interval="50"
+                                  Click="UpBtn_Click"
+                                  Focusable="False"
+                                  Background="{StaticResource BgControl}"
+                                  BorderBrush="{StaticResource BorderBrushDark}"
+                                  BorderThickness="1,0,0,0.5"
+                                  Cursor="Hand">
+                        <RepeatButton.Template>
+                            <ControlTemplate TargetType="RepeatButton">
+                                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                                    <Path HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{StaticResource TextSecondary}" Data="M 0 3 L 3 0 L 6 3 Z"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgControlHover}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </RepeatButton.Template>
+                    </RepeatButton>
+
+                    <RepeatButton Grid.Row="1"
+                                  Delay="350" Interval="50"
+                                  Click="DownBtn_Click"
+                                  Focusable="False"
+                                  Background="{StaticResource BgControl}"
+                                  BorderBrush="{StaticResource BorderBrushDark}"
+                                  BorderThickness="1,0.5,0,0"
+                                  Cursor="Hand">
+                        <RepeatButton.Template>
+                            <ControlTemplate TargetType="RepeatButton">
+                                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                                    <Path HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{StaticResource TextSecondary}" Data="M 0 0 L 3 3 L 6 0 Z"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource BgControlHover}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </RepeatButton.Template>
+                    </RepeatButton>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <Slider x:Name="ValueSlider"
+                Style="{StaticResource SlimSliderStyle}"
+                Visibility="Collapsed"
+                Margin="0,2,0,0"
+                PreviewMouseLeftButtonDown="ValueSlider_PreviewMouseLeftButtonDown"
+                PreviewMouseLeftButtonUp="ValueSlider_PreviewMouseLeftButtonUp"
+                ValueChanged="ValueSlider_ValueChanged"/>
+    </StackPanel>
+</UserControl>
