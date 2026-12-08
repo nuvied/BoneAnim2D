@@ -52,7 +52,10 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10">
                         <StackPanel>
                             <TextBlock Text="Animation Clip" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
-                            <ComboBox x:Name="ClipCombo" SelectionChanged="SettingsChanged" Margin="0,0,0,8"/>
+                            <ComboBox x:Name="ClipCombo" SelectionChanged="SettingsChanged" Margin="0,0,0,6"/>
+                            <CheckBox x:Name="AllClipsSingleSheetCheck" Content="All Animations in 1 Sheet (1 Row per Clip)"
+                                      ToolTip="Combine every animation clip into a single spritesheet (one row per clip)"
+                                      Margin="0,0,0,8" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
 
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
@@ -92,10 +95,30 @@
                             <TextBlock Text="Grid Columns" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
                             <controls:NumericSpinner x:Name="ColumnsSpinner" Step="1" Minimum="1" Maximum="128" Decimals="0" Margin="0,0,0,8" ValueChanged="SpinnerSettingsChanged"/>
 
-                            <CheckBox x:Name="AutoFitCheck" Content="Auto-Fit &amp; Center All Frames" IsChecked="True" Margin="0,4,0,6" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+                            <TextBlock Text="Frame Overflow / Fit Mode" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,4,0,2"/>
+                            <ComboBox x:Name="FitModeCombo" ToolTip="ClipToFrame: keeps exact scale &amp; clips overflow | ExtendFrameToFit: keeps exact scale &amp; grows frame | ScaleToFit: shrinks sprite into frame"
+                                      SelectionChanged="SettingsChanged" Margin="0,0,0,8"/>
+
+                            <!-- Independent Character Position & Scale Tweaks -->
+                            <TextBlock Text="CHARACTER POSITION &amp; SCALE TWEAK" FontWeight="SemiBold" FontSize="10.5" Foreground="{StaticResource AccentWarning}" Margin="0,2,0,4"/>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Char Offset X" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="CharOffXSpinner" Step="1" Minimum="-500" Maximum="500" Decimals="1" ShowSlider="True" SliderMin="-150" SliderMax="150" ValueChanged="SpinnerSettingsChanged"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Char Offset Y" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="CharOffYSpinner" Step="1" Minimum="-500" Maximum="500" Decimals="1" ShowSlider="True" SliderMin="-150" SliderMax="150" ValueChanged="SpinnerSettingsChanged"/>
+                                </StackPanel>
+                            </Grid>
 
                             <StackPanel x:Name="ManualCameraPanel" Margin="0,0,0,6">
-                                <Grid>
+                                <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="6"/>
@@ -104,21 +127,22 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
-                                        <TextBlock Text="Cam X" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                        <TextBlock Text="Frame X" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
                                         <controls:NumericSpinner x:Name="CamXSpinner" Step="5" Decimals="1" ValueChanged="SpinnerSettingsChanged"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Cam Y" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                        <TextBlock Text="Frame Y" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
                                         <controls:NumericSpinner x:Name="CamYSpinner" Step="5" Decimals="1" ValueChanged="SpinnerSettingsChanged"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="4">
-                                        <TextBlock Text="Zoom" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                        <TextBlock Text="Scale" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
                                         <controls:NumericSpinner x:Name="ZoomSpinner" Step="0.1" Minimum="0.05" Maximum="10" Decimals="2" ValueChanged="SpinnerSettingsChanged"/>
                                     </StackPanel>
                                 </Grid>
+                                <Button Content="Center Frame on Character (Keep Scale)" Click="CenterOnCharacter_Click" Padding="6,3"/>
                             </StackPanel>
 
-                            <CheckBox x:Name="TextureFilterExportCheck" Content="Texture Filtering (Standard Mode)" IsChecked="True" Margin="0,6,0,0" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+                            <CheckBox x:Name="TextureFilterExportCheck" Content="Smooth Filtering (Uncheck for Crisp Pixels)" IsChecked="False" Margin="0,6,0,0" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
                             <CheckBox x:Name="GuidesCheck" Content="Show Frame Guides in Preview" IsChecked="True" Margin="0,6,0,0" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
                         </StackPanel>
                     </ScrollViewer>
@@ -152,8 +176,46 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <CheckBox x:Name="UpscaleBackCheck" Content="Upscale back to Frame Width × Height"
-                                          ToolTip="Unchecked = export true native low-res pixel art; Checked = crisp nearest-neighbor upscale"
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Output Scale (1×..8×)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <controls:NumericSpinner x:Name="OutputScaleSpinner" Step="1" Minimum="1" Maximum="8" Decimals="0" ValueChanged="SpinnerSettingsChanged"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Shading Steps (0=Off)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <controls:NumericSpinner x:Name="ShadingStepsSpinner" Step="1" Minimum="0" Maximum="12" Decimals="0" ValueChanged="SpinnerSettingsChanged"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Bright" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                        <controls:NumericSpinner x:Name="BrightnessSpinner" Step="0.05" Minimum="-0.5" Maximum="0.5" Decimals="2" ValueChanged="SpinnerSettingsChanged"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Contrast" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                        <controls:NumericSpinner x:Name="ContrastSpinner" Step="0.05" Minimum="0.5" Maximum="2.0" Decimals="2" ValueChanged="SpinnerSettingsChanged"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Sat" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
+                                        <controls:NumericSpinner x:Name="SaturationSpinner" Step="0.05" Minimum="0.0" Maximum="2.0" Decimals="2" ValueChanged="SpinnerSettingsChanged"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <CheckBox x:Name="UpscaleBackCheck" Content="Fit Output to Frame Width × Height"
+                                          ToolTip="Unchecked = native pixel grid × Output Scale; Checked = nearest-neighbor fit to Frame Width × Height"
                                           Margin="0,2,0,10" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
 
                                 <Separator Margin="0,0,0,8"/>
@@ -224,7 +286,10 @@
                                             BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="1" CornerRadius="2" Background="#14101C"/>
                                 </Grid>
 
-                                <CheckBox x:Name="AutoTintOutlineCheck" Content="Auto-Tint Outline (Darken Sprite Edge)" Margin="0,2,0,4"
+                                <CheckBox x:Name="OutlineEachPartCheck" Content="Outline Each Limb/Part Individually (1px)"
+                                          ToolTip="Draws a crisp 1px outline around each sprite part before compositing so overlapping limbs stay separated"
+                                          Margin="0,2,0,4" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+                                <CheckBox x:Name="AutoTintOutlineCheck" Content="Auto-Tint Outer Outline (Darken Edge)" Margin="0,2,0,4"
                                           Checked="SettingsChanged" Unchecked="SettingsChanged"/>
                             </StackPanel>
                         </StackPanel>

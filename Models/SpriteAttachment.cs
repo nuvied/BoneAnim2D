@@ -40,6 +40,16 @@ public class SpriteAttachment
     /// </summary>
     public string ImageBase64 { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Original disk path (and optional atlas rect) so the texture can be reloaded in one click
+    /// without altering position, rotation, scale, pivot, or bone attachment.
+    /// </summary>
+    public string? SourcePath { get; set; }
+    public int SourceRectX { get; set; }
+    public int SourceRectY { get; set; }
+    public int SourceRectW { get; set; }
+    public int SourceRectH { get; set; }
+
     // Local transform relative to attached bone
     public double OffsetX { get; set; }
     public double OffsetY { get; set; }
@@ -53,6 +63,7 @@ public class SpriteAttachment
 
     public int ZOrder { get; set; }
     public bool Visible { get; set; } = true;
+    public double Alpha { get; set; } = 1.0; // Setup/default opacity (0.0..1.0)
 
     // --- Advanced 2D Mesh Deformation & Skinning ---
     public bool UseMeshDeform { get; set; } = false;

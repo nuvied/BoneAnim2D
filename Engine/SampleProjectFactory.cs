@@ -189,7 +189,7 @@ public static class SampleProjectFactory
             Layout = SpritesheetLayout.Grid,
             GridColumns = 4,
             Padding = 4,
-            AutoFit = true
+            FitMode = ExportFitMode.ClipToFrame
         };
 
         return project;

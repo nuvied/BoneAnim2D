@@ -84,6 +84,100 @@ public static class SkeletonSolver
     }
 
     /// <summary>
+    /// Evaluates a sprite's animated opacity (0.0..1.0) at time t.
+    /// </summary>
+    public static double EvaluateSpriteAlpha(SpriteAttachment sprite, AnimationClip? clip, double time, bool isSetupMode)
+    {
+        double baseAlpha = Math.Clamp(sprite.Alpha, 0.0, 1.0);
+        if (isSetupMode || clip == null)
+            return baseAlpha;
+
+        var track = clip.FindSpriteTrack(sprite.Id);
+        if (track == null || track.Keyframes.Count == 0)
+            return baseAlpha;
+
+        var keys = track.Keyframes;
+        if (keys.Count == 1 || time <= keys[0].Time)
+            return Math.Clamp(keys[0].Alpha, 0.0, 1.0);
+
+        if (time >= keys[^1].Time)
+            return Math.Clamp(keys[^1].Alpha, 0.0, 1.0);
+
+        for (int i = 0; i < keys.Count - 1; i++)
+        {
+            var k0 = keys[i];
+            var k1 = keys[i + 1];
+            if (time >= k0.Time && time <= k1.Time)
+            {
+                double span = k1.Time - k0.Time;
+                double rawT = span > 1e-6 ? (time - k0.Time) / span : 0.0;
+                double t = ApplyEasing(rawT, k0.Easing);
+                return Math.Clamp(Lerp(k0.Alpha, k1.Alpha, t), 0.0, 1.0);
+            }
+        }
+
+        return Math.Clamp(keys[^1].Alpha, 0.0, 1.0);
+    }
+
+    /// <summary>
+    /// Evaluates a sprite's animated OffsetX, OffsetY, ScaleX, ScaleY at time t.
+    /// Falls back to the sprite's base setup values when no keyframe or field is set.
+    /// </summary>
+    public static (double OffsetX, double OffsetY, double ScaleX, double ScaleY) EvaluateSpriteTransform(
+        SpriteAttachment sprite,
+        AnimationClip? clip,
+        double time,
+        bool isSetupMode)
+    {
+        if (isSetupMode || clip == null)
+            return (sprite.OffsetX, sprite.OffsetY, sprite.ScaleX, sprite.ScaleY);
+
+        var track = clip.FindSpriteTrack(sprite.Id);
+        if (track == null || track.Keyframes.Count == 0)
+            return (sprite.OffsetX, sprite.OffsetY, sprite.ScaleX, sprite.ScaleY);
+
+        var keys = track.Keyframes;
+        if (keys.Count == 1 || time <= keys[0].Time)
+        {
+            var k = keys[0];
+            return (k.OffsetX ?? sprite.OffsetX, k.OffsetY ?? sprite.OffsetY, k.ScaleX ?? sprite.ScaleX, k.ScaleY ?? sprite.ScaleY);
+        }
+
+        if (time >= keys[^1].Time)
+        {
+            var k = keys[^1];
+            return (k.OffsetX ?? sprite.OffsetX, k.OffsetY ?? sprite.OffsetY, k.ScaleX ?? sprite.ScaleX, k.ScaleY ?? sprite.ScaleY);
+        }
+
+        for (int i = 0; i < keys.Count - 1; i++)
+        {
+            var k0 = keys[i];
+            var k1 = keys[i + 1];
+            if (time >= k0.Time && time <= k1.Time)
+            {
+                double span = k1.Time - k0.Time;
+                double rawT = span > 1e-6 ? (time - k0.Time) / span : 0.0;
+                double t = ApplyEasing(rawT, k0.Easing);
+
+                double ox0 = k0.OffsetX ?? sprite.OffsetX;
+                double oy0 = k0.OffsetY ?? sprite.OffsetY;
+                double sx0 = k0.ScaleX ?? sprite.ScaleX;
+                double sy0 = k0.ScaleY ?? sprite.ScaleY;
+
+                double ox1 = k1.OffsetX ?? sprite.OffsetX;
+                double oy1 = k1.OffsetY ?? sprite.OffsetY;
+                double sx1 = k1.ScaleX ?? sprite.ScaleX;
+                double sy1 = k1.ScaleY ?? sprite.ScaleY;
+
+                return (Lerp(ox0, ox1, t), Lerp(oy0, oy1, t), Lerp(sx0, sx1, t), Lerp(sy0, sy1, t));
+            }
+        }
+
+        var last = keys[^1];
+        return (last.OffsetX ?? sprite.OffsetX, last.OffsetY ?? sprite.OffsetY, last.ScaleX ?? sprite.ScaleX, last.ScaleY ?? sprite.ScaleY);
+    }
+
+    /// <summary>
     /// Evaluates an IK constraint's world target and bend direction at time t.
     /// </summary>
     public static (Point Target, bool BendPositive) EvaluateIkTarget(IkConstraint ik, AnimationClip? clip, double time, bool isSetupMode)
@@ -131,6 +225,7 @@ public static class SkeletonSolver
         var result = new Dictionary<string, WorldBoneTransform>(project.Bones.Count);
         var boneMap = project.Bones.ToDictionary(b => b.Id);
         var localPoses = new Dictionary<string, LocalPose>(project.Bones.Count);
+        var maintainedWorldRotations = new Dictionary<string, double>();
         var visiting = new HashSet<string>();
 
         foreach (var b in project.Bones)
@@ -155,10 +250,13 @@ public static class SkeletonSolver
             }
 
             var local = localPoses[bone.Id];
+            double effectiveRot = maintainedWorldRotations.TryGetValue(bone.Id, out double fixedWorldRot)
+                ? fixedWorldRot - parentWorldRot
+                : local.Rotation;
 
             var localMatrix = Matrix.Identity;
             localMatrix.Scale(local.ScaleX, local.ScaleY);
-            localMatrix.Rotate(local.Rotation);
+            localMatrix.Rotate(effectiveRot);
             localMatrix.Translate(local.X, local.Y);
 
             var worldMatrix = Matrix.Multiply(localMatrix, parentWorld);
@@ -173,7 +271,7 @@ public static class SkeletonSolver
                 ParentWorldMatrix = parentWorld,
                 WorldOrigin = origin,
                 WorldTip = tip,
-                WorldRotation = parentWorldRot + local.Rotation
+                WorldRotation = parentWorldRot + effectiveRot
             };
 
             result[bone.Id] = tf;
@@ -193,6 +291,16 @@ public static class SkeletonSolver
                 if (!boneMap.TryGetValue(ik.LowerBoneId, out var lowerBone)) continue;
                 if (!result.TryGetValue(upperBone.Id, out var upperTf)) continue;
                 if (!result.TryGetValue(lowerBone.Id, out var lowerTf)) continue;
+
+                // Preserve world orientation of bones directly below the IK lower bone
+                double preIkLowerWorldRot = lowerTf.WorldRotation;
+                foreach (var child in project.Bones)
+                {
+                    if (child.ParentId == lowerBone.Id && !maintainedWorldRotations.ContainsKey(child.Id))
+                    {
+                        maintainedWorldRotations[child.Id] = preIkLowerWorldRot + localPoses[child.Id].Rotation;
+                    }
+                }
 
                 var (target, bendPositive) = EvaluateIkTarget(ik, clip, time, isSetupMode);
 

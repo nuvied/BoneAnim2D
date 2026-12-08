@@ -20,11 +20,13 @@
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                     <Button Content="Load Packed Texture..." Background="{StaticResource AccentBrush}" Foreground="White" FontWeight="SemiBold"
                             Click="LoadTexture_Click" Margin="0,0,8,0"/>
-                    <Button Content="Fit View" Click="FitView_Click" Margin="0,0,12,0"/>
+                    <ToggleButton x:Name="RectToolBtn" Content="▭ Rect" ToolTip="Select piece with rectangle" IsChecked="True" Margin="0,0,4,0" Click="RectToolBtn_Click"/>
+                    <ToggleButton x:Name="LassoToolBtn" Content="✎ Lasso" ToolTip="Freehand lasso select irregular sprite piece (masks out surrounding pixels)" IsChecked="False" Margin="0,0,8,0" Click="LassoToolBtn_Click"/>
+                    <Button Content="Fit View" Click="FitView_Click" Margin="0,0,10,0"/>
                     <TextBlock x:Name="TextureInfoText" Text="No texture loaded" Foreground="{StaticResource TextSecondary}"/>
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="11" Foreground="{StaticResource TextSecondary}"
-                           Text="Left-Drag: Select Rect | Right/Mid-Drag: Pan | Scroll: Zoom"/>
+                           Text="Left-Drag: Select (Rect/Lasso) | Right/Mid-Drag: Pan | Scroll: Zoom"/>
             </DockPanel>
         </Border>
 

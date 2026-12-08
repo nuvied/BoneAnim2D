@@ -31,13 +31,18 @@ public partial class MainWindow : Window
     private List<CopiedKey> _keyframeClipboard = new();
     private Dictionary<string, LocalPose> _poseClipboard = new();
     private string? _selectedIkId;
+    private PreviewWindow? _previewWindow;
 
     private readonly UndoManager _undoManager = new();
     private readonly DispatcherTimer _playTimer;
     private readonly Stopwatch _playStopwatch = new();
     private double _lastTickSeconds;
 
-    private record BoneListItem(Bone Bone, string DisplayName);
+    private record BoneListItem(Bone Bone, string DisplayName)
+    {
+        public string EyeLabel => Bone.Visible ? "👁" : "—";
+        public double NameOpacity => Bone.Visible ? 1.0 : 0.45;
+    }
     private record BindingListItem(SpriteBoneBinding Binding, string DisplayName);
     private record BoneOption(string? BoneId, string DisplayName)
     {
@@ -57,8 +62,20 @@ public partial class MainWindow : Window
         Viewport.BonePoseChanged += OnViewportBonePoseChanged;
         Viewport.IkSelected += id => { _selectedIkId = id; Viewport.SelectedIkId = id; };
         Viewport.IkTargetChanged += OnViewportIkTargetChanged;
-        Viewport.SpriteTransformChanged += _ =>
+        Viewport.SpriteTransformChanged += (spr, offX, offY, isOffsetDrag) =>
         {
+            if (isOffsetDrag && !_isSetupMode && _activeClip != null && AutoKeyBtn.IsChecked == true)
+            {
+                var (_, _, sx, sy) = SkeletonSolver.EvaluateSpriteTransform(spr, _activeClip, _currentTime, isSetupMode: false);
+                bool vis = SkeletonSolver.EvaluateSpriteVisibility(spr, _activeClip, _currentTime, isSetupMode: false);
+                double alpha = SkeletonSolver.EvaluateSpriteAlpha(spr, _activeClip, _currentTime, isSetupMode: false);
+                UpsertSpriteKeyframe(spr, _currentTime, vis, alpha, offX, offY, sx, sy);
+            }
+            else
+            {
+                spr.OffsetX = offX;
+                spr.OffsetY = offY;
+            }
             _suppressUiEvents = true;
             RefreshSpriteInspector();
             _suppressUiEvents = false;
@@ -215,6 +232,8 @@ public partial class MainWindow : Window
         AnimateModeBtn.IsChecked = !_isSetupMode;
         TextureFilterCheck.IsChecked = _project.ExportSettings.TextureFiltering;
         Viewport.TextureFiltering = _project.ExportSettings.TextureFiltering;
+        PixelFxScaleSpinner.SetValueSilent(_project.ExportSettings.PixelArt.PixelScale);
+        PixelFxScaleSpinner.IsEnabled = LivePixelFxCheck.IsChecked == true;
 
         RefreshBoneList();
         RefreshSpriteList();
@@ -228,6 +247,7 @@ public partial class MainWindow : Window
 
         Viewport.Refresh();
         Timeline.Refresh();
+        _previewWindow?.UpdateProjectContext(_project, _activeClip, _currentTime);
     }
 
     private void RefreshBoneList()
@@ -323,6 +343,7 @@ public partial class MainWindow : Window
         var pose = SkeletonSolver.EvaluateLocalPose(bone, _activeClip, _currentTime, _isSetupMode);
 
         BoneNameBox.Text = bone.Name;
+        BoneVisibleCheck.IsChecked = bone.Visible;
         BoneParentCombo.SelectedItem = parentOptions.FirstOrDefault(o => o.BoneId == bone.ParentId) ?? parentOptions[0];
         BoneXSpinner.SetValueSilent(pose.X);
         BoneYSpinner.SetValueSilent(pose.Y);
@@ -355,20 +376,23 @@ public partial class MainWindow : Window
             SpriteScaleYSpinner.SetValueSilent(1);
             SpritePivotXSpinner.SetValueSilent(0.5);
             SpritePivotYSpinner.SetValueSilent(0.5);
+            SpriteAlphaSpinner.SetValueSilent(1.0);
             SpriteVisibleCheck.IsChecked = false;
             return;
         }
 
+        var (offX, offY, scaleX, scaleY) = SkeletonSolver.EvaluateSpriteTransform(sprite, _activeClip, _currentTime, _isSetupMode);
         SpriteNameBox.Text = sprite.Name;
         SpriteBoneCombo.SelectedItem = boneOptions.FirstOrDefault(o => o.BoneId == sprite.BoneId) ?? boneOptions[0];
-        SpriteOffXSpinner.SetValueSilent(sprite.OffsetX);
-        SpriteOffYSpinner.SetValueSilent(sprite.OffsetY);
+        SpriteOffXSpinner.SetValueSilent(offX);
+        SpriteOffYSpinner.SetValueSilent(offY);
         SpriteRotSpinner.SetValueSilent(sprite.Rotation);
         SpriteZSpinner.SetValueSilent(sprite.ZOrder);
-        SpriteScaleXSpinner.SetValueSilent(sprite.ScaleX);
-        SpriteScaleYSpinner.SetValueSilent(sprite.ScaleY);
+        SpriteScaleXSpinner.SetValueSilent(scaleX);
+        SpriteScaleYSpinner.SetValueSilent(scaleY);
         SpritePivotXSpinner.SetValueSilent(sprite.PivotX);
         SpritePivotYSpinner.SetValueSilent(sprite.PivotY);
+        SpriteAlphaSpinner.SetValueSilent(SkeletonSolver.EvaluateSpriteAlpha(sprite, _activeClip, _currentTime, _isSetupMode));
         SpriteVisibleCheck.IsChecked = SkeletonSolver.EvaluateSpriteVisibility(sprite, _activeClip, _currentTime, _isSetupMode);
 
         // Mesh Deformation & Skin Weights
@@ -465,8 +489,10 @@ public partial class MainWindow : Window
 
         _suppressUiEvents = true;
         RefreshBoneInspector();
+        RefreshSpriteInspector();
         _suppressUiEvents = false;
         Viewport.Refresh();
+        _previewWindow?.UpdateProjectContext(_project, _activeClip, _currentTime);
     }
 
     private void OnTimelineKeyframeSelected(string? boneId, BoneKeyframe? kf)
@@ -557,10 +583,31 @@ public partial class MainWindow : Window
         Viewport.ShowMeshOverlay = ShowMeshCheck.IsChecked == true;
         Viewport.ShowOnionSkin = ShowOnionSkinCheck.IsChecked == true;
         Viewport.ShowGroundLine = ShowGroundCheck.IsChecked == true;
+        Viewport.ShowExportFrame = ShowExportFrameCheck.IsChecked == true;
+        Viewport.ShowSpriteSelectionBox = ShowSelBoxCheck.IsChecked == true;
+        SelBoxPadSpinner.IsEnabled = Viewport.ShowSpriteSelectionBox;
         bool filter = TextureFilterCheck.IsChecked == true;
         Viewport.TextureFiltering = filter;
+        Viewport.LivePixelArtFx = LivePixelFxCheck.IsChecked == true;
+        PixelFxScaleSpinner.IsEnabled = Viewport.LivePixelArtFx;
         if (_project != null)
             _project.ExportSettings.TextureFiltering = filter;
+        Viewport.Refresh();
+        _previewWindow?.UpdateProjectContext(_project!, _activeClip, _currentTime);
+    }
+
+    private void PixelFxScaleSpinner_ValueChanged(double val)
+    {
+        if (_suppressUiEvents || _project == null) return;
+        _project.ExportSettings.PixelArt.PixelScale = Math.Clamp((int)Math.Round(val), 1, 16);
+        Viewport.Refresh();
+        _previewWindow?.UpdateProjectContext(_project, _activeClip, _currentTime);
+    }
+
+    private void SelBoxPadSpinner_ValueChanged(double val)
+    {
+        if (_suppressUiEvents || Viewport == null) return;
+        Viewport.SpriteSelectionBoxPadding = val;
         Viewport.Refresh();
     }
 
@@ -723,6 +770,34 @@ public partial class MainWindow : Window
 
     // --- Sprite Visibility Keyframing ---
 
+    private void UpsertSpriteKeyframe(
+        SpriteAttachment spr,
+        double time,
+        bool visible,
+        double alpha,
+        double offX,
+        double offY,
+        double scaleX,
+        double scaleY)
+    {
+        if (_activeClip == null) return;
+        var easing = EasingCombo.SelectedItem is EasingType es ? es : EasingType.Linear;
+        var track = _activeClip.GetOrCreateSpriteTrack(spr.Id);
+        track.Keyframes.RemoveAll(k => Math.Abs(k.Time - time) < 0.005);
+        track.Keyframes.Add(new SpriteVisibilityKeyframe
+        {
+            Time = Math.Round(time, 4),
+            Visible = visible,
+            Alpha = Math.Clamp(alpha, 0.0, 1.0),
+            OffsetX = offX,
+            OffsetY = offY,
+            ScaleX = scaleX,
+            ScaleY = scaleY,
+            Easing = easing
+        });
+        track.Keyframes.Sort((a, b) => a.Time.CompareTo(b.Time));
+    }
+
     private void KeySpriteVis_Click(object sender, RoutedEventArgs e)
     {
         if (_activeClip == null || string.IsNullOrEmpty(_selectedSpriteId)) return;
@@ -730,11 +805,15 @@ public partial class MainWindow : Window
         if (spr == null) return;
 
         RecordUndo();
-        bool vis = SpriteVisibleCheck.IsChecked == true;
-        var track = _activeClip.GetOrCreateSpriteTrack(spr.Id);
-        track.Keyframes.RemoveAll(k => Math.Abs(k.Time - _currentTime) < 0.005);
-        track.Keyframes.Add(new SpriteVisibilityKeyframe { Time = Math.Round(_currentTime, 4), Visible = vis });
-        track.Keyframes.Sort((a, b) => a.Time.CompareTo(b.Time));
+        UpsertSpriteKeyframe(
+            spr,
+            _currentTime,
+            SpriteVisibleCheck.IsChecked == true,
+            SpriteAlphaSpinner.Value,
+            SpriteOffXSpinner.Value,
+            SpriteOffYSpinner.Value,
+            SpriteScaleXSpinner.Value,
+            SpriteScaleYSpinner.Value);
         Viewport.Refresh();
     }
 
@@ -836,6 +915,62 @@ public partial class MainWindow : Window
     private void ResetCamera_Click(object sender, RoutedEventArgs e)
     {
         Viewport.ResetCamera();
+    }
+
+    private void OpenPreviewWindow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_previewWindow != null)
+        {
+            _previewWindow.Activate();
+            _previewWindow.UpdateProjectContext(_project, _activeClip, _currentTime);
+            return;
+        }
+
+        _previewWindow = new PreviewWindow(_project, _activeClip, _currentTime)
+        {
+            Owner = this
+        };
+        _previewWindow.Closed += (_, _) => _previewWindow = null;
+        _previewWindow.Show();
+    }
+
+    private void OpenExportFrameSettings_Click(object sender, RoutedEventArgs e)
+    {
+        RecordUndo();
+        var dlg = new ExportFrameSettingsDialog(_project, _activeClip, ShowExportFrameCheck.IsChecked == true)
+        {
+            Owner = this
+        };
+        dlg.SettingsChanged += showBox =>
+        {
+            _suppressUiEvents = true;
+            ShowExportFrameCheck.IsChecked = showBox;
+            Viewport.ShowExportFrame = showBox;
+            _suppressUiEvents = false;
+            Viewport.Refresh();
+        };
+        dlg.ShowDialog();
+        RefreshAllUi();
+    }
+
+    private void ToggleBoneVisibility_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is Bone bone)
+        {
+            RecordUndo();
+            bone.Visible = !bone.Visible;
+            RefreshAllUi();
+            e.Handled = true;
+        }
+    }
+
+    private void ShowAllBones_Click(object sender, RoutedEventArgs e)
+    {
+        if (_project.Bones.All(b => b.Visible)) return;
+        RecordUndo();
+        foreach (var b in _project.Bones)
+            b.Visible = true;
+        RefreshAllUi();
     }
 
     // --- Bone Hierarchy Actions ---
@@ -1043,6 +1178,7 @@ public partial class MainWindow : Window
                     Name = Path.GetFileName(path),
                     BoneId = _selectedBoneId,
                     ImageBase64 = b64,
+                    SourcePath = path,
                     ZOrder = ++maxZ
                 };
                 _project.Sprites.Add(sprite);
@@ -1120,6 +1256,130 @@ public partial class MainWindow : Window
         RefreshAllUi();
     }
 
+    private void ReloadSpriteTexture_Click(object sender, RoutedEventArgs e)
+    {
+        var spr = _project.Sprites.FirstOrDefault(s => s.Id == _selectedSpriteId);
+        if (spr == null) return;
+
+        if (!string.IsNullOrEmpty(spr.SourcePath) && File.Exists(spr.SourcePath))
+        {
+            try
+            {
+                RecordUndo();
+                ReloadSpriteFromDisk(spr, spr.SourcePath);
+                RefreshAllUi();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not reload texture from '{spr.SourcePath}':\n{ex.Message}",
+                    "Reload Texture Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+        else
+        {
+            ReplaceSpriteTexture_Click(sender, e);
+        }
+    }
+
+    private void ReplaceSpriteTexture_Click(object sender, RoutedEventArgs e)
+    {
+        var spr = _project.Sprites.FirstOrDefault(s => s.Id == _selectedSpriteId);
+        if (spr == null) return;
+
+        var dlg = new OpenFileDialog
+        {
+            Title = $"Select New Texture for '{spr.Name}'",
+            Filter = "Image Files (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|All Files (*.*)|*.*"
+        };
+        if (!string.IsNullOrEmpty(spr.SourcePath))
+        {
+            string? dir = Path.GetDirectoryName(spr.SourcePath);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                dlg.InitialDirectory = dir;
+        }
+
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            RecordUndo();
+            spr.SourcePath = dlg.FileName;
+            spr.SourceRectX = 0;
+            spr.SourceRectY = 0;
+            spr.SourceRectW = 0;
+            spr.SourceRectH = 0;
+            ReloadSpriteFromDisk(spr, dlg.FileName);
+            RefreshAllUi();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Could not load texture '{Path.GetFileName(dlg.FileName)}':\n{ex.Message}",
+                "Replace Texture Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ReloadAllSpriteTextures_Click(object sender, RoutedEventArgs e)
+    {
+        var reloadable = _project.Sprites
+            .Where(s => !string.IsNullOrEmpty(s.SourcePath) && File.Exists(s.SourcePath))
+            .ToList();
+
+        if (reloadable.Count == 0)
+        {
+            MessageBox.Show("No sprites have a linked disk file path yet. Use 'Replace Tex...' on a sprite to link it to a file.",
+                "Reload All Textures", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        RecordUndo();
+        int count = 0;
+        foreach (var spr in reloadable)
+        {
+            try
+            {
+                ReloadSpriteFromDisk(spr, spr.SourcePath!);
+                count++;
+            }
+            catch
+            {
+                // Skip unreadable files
+            }
+        }
+        RefreshAllUi();
+        MessageBox.Show($"Reloaded {count} sprite texture(s) without changing any transforms.",
+            "Reload Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private static void ReloadSpriteFromDisk(SpriteAttachment spr, string filePath)
+    {
+        if (spr.SourceRectW > 0 && spr.SourceRectH > 0)
+        {
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(filePath, UriKind.Absolute);
+            bmp.EndInit();
+
+            int x = Math.Clamp(spr.SourceRectX, 0, Math.Max(0, bmp.PixelWidth - 1));
+            int y = Math.Clamp(spr.SourceRectY, 0, Math.Max(0, bmp.PixelHeight - 1));
+            int w = Math.Clamp(spr.SourceRectW, 1, bmp.PixelWidth - x);
+            int h = Math.Clamp(spr.SourceRectH, 1, bmp.PixelHeight - y);
+
+            var cropped = new System.Windows.Media.Imaging.CroppedBitmap(bmp, new Int32Rect(x, y, w, h));
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(cropped));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            spr.ImageBase64 = Convert.ToBase64String(ms.ToArray());
+        }
+        else
+        {
+            spr.ImageBase64 = ProjectSerializer.EncodeImageFileToBase64(filePath);
+        }
+
+        ProjectSerializer.InvalidateSpriteCache(spr.Id);
+    }
+
     // --- Inspector Edits ---
 
     private void InspectorTextBox_KeyDown(object sender, KeyEventArgs e)
@@ -1145,7 +1405,8 @@ public partial class MainWindow : Window
         SpriteOffXSpinner.IsDraggingSlider || SpriteOffYSpinner.IsDraggingSlider ||
         SpriteRotSpinner.IsDraggingSlider || SpriteZSpinner.IsDraggingSlider ||
         SpriteScaleXSpinner.IsDraggingSlider || SpriteScaleYSpinner.IsDraggingSlider ||
-        SpritePivotXSpinner.IsDraggingSlider || SpritePivotYSpinner.IsDraggingSlider;
+        SpritePivotXSpinner.IsDraggingSlider || SpritePivotYSpinner.IsDraggingSlider ||
+        SpriteAlphaSpinner.IsDraggingSlider;
 
     private void BoneSpinner_ValueChanged(double _)
     {
@@ -1167,6 +1428,7 @@ public partial class MainWindow : Window
             RecordUndo();
 
         bone.Name = string.IsNullOrWhiteSpace(BoneNameBox.Text) ? bone.Name : BoneNameBox.Text.Trim();
+        bone.Visible = BoneVisibleCheck.IsChecked == true;
 
         var pose = new LocalPose(
             BoneXSpinner.Value,
@@ -1232,25 +1494,59 @@ public partial class MainWindow : Window
             RecordUndo();
 
         spr.Name = string.IsNullOrWhiteSpace(SpriteNameBox.Text) ? spr.Name : SpriteNameBox.Text.Trim();
-        spr.OffsetX = SpriteOffXSpinner.Value;
-        spr.OffsetY = SpriteOffYSpinner.Value;
+        double offX = SpriteOffXSpinner.Value;
+        double offY = SpriteOffYSpinner.Value;
         spr.Rotation = SpriteRotSpinner.Value;
         spr.ZOrder = (int)Math.Round(SpriteZSpinner.Value);
-        spr.ScaleX = SpriteScaleXSpinner.Value;
-        spr.ScaleY = SpriteScaleYSpinner.Value;
+        double scaleX = SpriteScaleXSpinner.Value;
+        double scaleY = SpriteScaleYSpinner.Value;
         spr.PivotX = Math.Clamp(SpritePivotXSpinner.Value, 0.0, 1.0);
         spr.PivotY = Math.Clamp(SpritePivotYSpinner.Value, 0.0, 1.0);
         bool vis = SpriteVisibleCheck.IsChecked == true;
+        double alpha = Math.Clamp(SpriteAlphaSpinner.Value, 0.0, 1.0);
         if (!_isSetupMode && _activeClip != null && AutoKeyBtn.IsChecked == true)
         {
-            var track = _activeClip.GetOrCreateSpriteTrack(spr.Id);
-            track.Keyframes.RemoveAll(k => Math.Abs(k.Time - _currentTime) < 0.005);
-            track.Keyframes.Add(new SpriteVisibilityKeyframe { Time = Math.Round(_currentTime, 4), Visible = vis });
-            track.Keyframes.Sort((a, b) => a.Time.CompareTo(b.Time));
+            UpsertSpriteKeyframe(spr, _currentTime, vis, alpha, offX, offY, scaleX, scaleY);
         }
         else
         {
+            spr.OffsetX = offX;
+            spr.OffsetY = offY;
+            spr.ScaleX = scaleX;
+            spr.ScaleY = scaleY;
             spr.Visible = vis;
+            spr.Alpha = alpha;
+        }
+
+        RefreshAllUi();
+    }
+
+    private void SpriteScale1x_Click(object sender, RoutedEventArgs e) => SetSelectedSpriteUniformScale(1.0);
+    private void SpriteScale2x_Click(object sender, RoutedEventArgs e) => SetSelectedSpriteUniformScale(2.0);
+    private void SpriteScale4x_Click(object sender, RoutedEventArgs e) => SetSelectedSpriteUniformScale(4.0);
+
+    private void SetSelectedSpriteUniformScale(double scale)
+    {
+        var spr = _project.Sprites.FirstOrDefault(s => s.Id == _selectedSpriteId);
+        if (spr == null) return;
+        RecordUndo();
+
+        var (offX, offY, curSx, curSy) = SkeletonSolver.EvaluateSpriteTransform(spr, _activeClip, _currentTime, _isSetupMode);
+        double signX = curSx < 0 ? -1.0 : 1.0;
+        double signY = curSy < 0 ? -1.0 : 1.0;
+        double newSx = signX * scale;
+        double newSy = signY * scale;
+
+        if (!_isSetupMode && _activeClip != null && AutoKeyBtn.IsChecked == true)
+        {
+            bool vis = SkeletonSolver.EvaluateSpriteVisibility(spr, _activeClip, _currentTime, isSetupMode: false);
+            double alpha = SkeletonSolver.EvaluateSpriteAlpha(spr, _activeClip, _currentTime, isSetupMode: false);
+            UpsertSpriteKeyframe(spr, _currentTime, vis, alpha, offX, offY, newSx, newSy);
+        }
+        else
+        {
+            spr.ScaleX = newSx;
+            spr.ScaleY = newSy;
         }
 
         RefreshAllUi();
@@ -1669,6 +1965,7 @@ public partial class MainWindow : Window
         UpdateTimeReadout();
         Viewport.Refresh();
         Timeline.Refresh();
+        _previewWindow?.UpdateProjectContext(_project, _activeClip, _currentTime);
     }
 
     private void SetKey_Click(object sender, RoutedEventArgs e)

@@ -5,12 +5,20 @@ using System.Windows.Media.Imaging;
 
 namespace BoneAnim2D.Controls;
 
+public enum SlicerToolMode
+{
+    Rectangle,
+    Lasso
+}
+
 public record SlicedRegionOverlay(Int32Rect Rect, string Label);
 
 public class TextureSlicerCanvas : FrameworkElement
 {
     public BitmapSource? Texture { get; private set; }
+    public SlicerToolMode ToolMode { get; set; } = SlicerToolMode.Rectangle;
     public Int32Rect Selection { get; set; } = Int32Rect.Empty;
+    public List<Point> LassoPoints { get; } = new();
     public List<SlicedRegionOverlay> ExistingRegions { get; } = new();
 
     public event Action<Int32Rect>? SelectionChanged;
@@ -19,7 +27,7 @@ public class TextureSlicerCanvas : FrameworkElement
     private double _panX = 0.0;
     private double _panY = 0.0;
 
-    private enum DragMode { None, Select, Pan }
+    private enum DragMode { None, SelectRect, SelectLasso, Pan }
     private DragMode _dragMode = DragMode.None;
     private Point _dragStartTex;
     private Point _lastMouseScreen;
@@ -50,7 +58,14 @@ public class TextureSlicerCanvas : FrameworkElement
     {
         Texture = texture;
         Selection = Int32Rect.Empty;
+        LassoPoints.Clear();
         FitToView();
+        InvalidateVisual();
+    }
+
+    public void ClearLasso()
+    {
+        LassoPoints.Clear();
         InvalidateVisual();
     }
 
@@ -75,15 +90,82 @@ public class TextureSlicerCanvas : FrameworkElement
 
     public void Refresh() => InvalidateVisual();
 
-    private Point ScreenToTexture(Point screen)
+    /// <summary>
+    /// Extracts the current selection as a Bgra32 byte buffer. If a Lasso polygon is active,
+    /// pixels outside the lasso are masked out to transparent.
+    /// </summary>
+    public byte[]? ExtractSelectedPixelsBgra(out int width, out int height)
     {
-        return new Point((screen.X - _panX) / _zoom, (screen.Y - _panY) / _zoom);
+        width = 0;
+        height = 0;
+        if (Texture == null || Selection.Width <= 0 || Selection.Height <= 0)
+            return null;
+
+        if (Selection.X < 0 || Selection.Y < 0 ||
+            Selection.X + Selection.Width > Texture.PixelWidth ||
+            Selection.Y + Selection.Height > Texture.PixelHeight)
+            return null;
+
+        width = Selection.Width;
+        height = Selection.Height;
+        int stride = width * 4;
+        byte[] pixels = new byte[stride * height];
+        Texture.CopyPixels(Selection, pixels, stride, 0);
+
+        if (LassoPoints.Count >= 3)
+        {
+            int ox = Selection.X;
+            int oy = Selection.Y;
+            for (int py = 0; py < height; py++)
+            {
+                double ty = oy + py + 0.5;
+                int rowOff = py * stride;
+                for (int px = 0; px < width; px++)
+                {
+                    double tx = ox + px + 0.5;
+                    if (!IsPointInPolygon(tx, ty, LassoPoints))
+                    {
+                        int idx = rowOff + px * 4;
+                        pixels[idx] = 0;
+                        pixels[idx + 1] = 0;
+                        pixels[idx + 2] = 0;
+                        pixels[idx + 3] = 0;
+                    }
+                }
+            }
+        }
+
+        return pixels;
     }
 
-    private Point TextureToScreen(Point tex)
+    public BitmapSource? ExtractSelectedBitmap()
     {
-        return new Point(tex.X * _zoom + _panX, tex.Y * _zoom + _panY);
+        var pixels = ExtractSelectedPixelsBgra(out int w, out int h);
+        if (pixels == null || w <= 0 || h <= 0) return null;
+        var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
+        bmp.Freeze();
+        return bmp;
     }
+
+    private static bool IsPointInPolygon(double x, double y, List<Point> poly)
+    {
+        bool inside = false;
+        int n = poly.Count;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            double xi = poly[i].X, yi = poly[i].Y;
+            double xj = poly[j].X, yj = poly[j].Y;
+
+            bool intersect = ((yi > y) != (yj > y)) &&
+                             (x < (xj - xi) * (y - yi) / ((yj - yi) + 1e-12) + xi);
+            if (intersect)
+                inside = !inside;
+        }
+        return inside;
+    }
+
+    private Point ScreenToTexture(Point screen) => new((screen.X - _panX) / _zoom, (screen.Y - _panY) / _zoom);
+    private Point TextureToScreen(Point tex) => new(tex.X * _zoom + _panX, tex.Y * _zoom + _panY);
 
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
@@ -101,7 +183,7 @@ public class TextureSlicerCanvas : FrameworkElement
         {
             var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             var ft = new FormattedText(
-                "Click 'Load Packed Texture...' to open a sprite sheet,\nthen click & drag to select pieces for your bones.",
+                "Click 'Load Packed Texture...' to open a sprite sheet,\nthen use Rectangle or Lasso to pick pieces for your bones.",
                 System.Globalization.CultureInfo.CurrentUICulture,
                 FlowDirection.LeftToRight,
                 new Typeface("Segoe UI"),
@@ -116,10 +198,8 @@ public class TextureSlicerCanvas : FrameworkElement
 
         var texRectScreen = new Rect(_panX, _panY, Texture.PixelWidth * _zoom, Texture.PixelHeight * _zoom);
 
-        // Checkerboard behind texture
         dc.DrawRectangle(_checkerBrush, new Pen(new SolidColorBrush(Color.FromRgb(70, 78, 92)), 1.0), texRectScreen);
 
-        // Draw texture crisp when zoomed in
         RenderOptions.SetBitmapScalingMode(this, _zoom >= 2.0 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
         dc.DrawImage(Texture, texRectScreen);
 
@@ -149,7 +229,26 @@ public class TextureSlicerCanvas : FrameworkElement
             dc.DrawText(ft, new Point(r.X + 3, Math.Max(0, r.Y - ft.Height - 1)));
         }
 
-        // Active selection rectangle
+        // Active Lasso Polygon
+        if (LassoPoints.Count >= 2)
+        {
+            var geo = new StreamGeometry();
+            bool closed = _dragMode != DragMode.SelectLasso && LassoPoints.Count >= 3;
+            using (var ctx = geo.Open())
+            {
+                ctx.BeginFigure(TextureToScreen(LassoPoints[0]), closed, closed);
+                for (int i = 1; i < LassoPoints.Count; i++)
+                    ctx.LineTo(TextureToScreen(LassoPoints[i]), true, false);
+            }
+            geo.Freeze();
+
+            dc.DrawGeometry(
+                closed ? new SolidColorBrush(Color.FromArgb(55, 74, 158, 255)) : null,
+                new Pen(new SolidColorBrush(Color.FromRgb(255, 224, 102)), 2.0),
+                geo);
+        }
+
+        // Active selection bounding rectangle
         if (Selection.Width > 0 && Selection.Height > 0)
         {
             var selScreen = new Rect(
@@ -158,13 +257,17 @@ public class TextureSlicerCanvas : FrameworkElement
                 Selection.Width * _zoom,
                 Selection.Height * _zoom);
 
-            dc.DrawRectangle(
-                new SolidColorBrush(Color.FromArgb(45, 74, 158, 255)),
-                new Pen(new SolidColorBrush(Color.FromRgb(255, 224, 102)), 2.0),
-                selScreen);
+            bool hasLasso = LassoPoints.Count >= 3;
+            var rectPen = hasLasso
+                ? new Pen(new SolidColorBrush(Color.FromArgb(140, 255, 224, 102)), 1.0) { DashStyle = DashStyles.Dash }
+                : new Pen(new SolidColorBrush(Color.FromRgb(255, 224, 102)), 2.0);
+            var rectFill = hasLasso ? null : new SolidColorBrush(Color.FromArgb(45, 74, 158, 255));
 
-            // Size badge
-            string badge = $"{Selection.Width} × {Selection.Height} px";
+            dc.DrawRectangle(rectFill, rectPen, selScreen);
+
+            string badge = hasLasso
+                ? $"Lasso: {Selection.Width} × {Selection.Height} px"
+                : $"{Selection.Width} × {Selection.Height} px";
             var ft = new FormattedText(badge, System.Globalization.CultureInfo.CurrentUICulture,
                 FlowDirection.LeftToRight, typeface, 11, Brushes.White, labelDpi);
             double bx = selScreen.X;
@@ -196,9 +299,22 @@ public class TextureSlicerCanvas : FrameworkElement
 
         if (e.ChangedButton == MouseButton.Left)
         {
-            _dragMode = DragMode.Select;
-            _dragStartTex = ClampToTexture(ScreenToTexture(pos));
-            Selection = new Int32Rect((int)_dragStartTex.X, (int)_dragStartTex.Y, 0, 0);
+            var startTex = ClampToTexture(ScreenToTexture(pos));
+            if (ToolMode == SlicerToolMode.Lasso)
+            {
+                _dragMode = DragMode.SelectLasso;
+                LassoPoints.Clear();
+                LassoPoints.Add(startTex);
+                Selection = Int32Rect.Empty;
+            }
+            else
+            {
+                _dragMode = DragMode.SelectRect;
+                LassoPoints.Clear();
+                _dragStartTex = startTex;
+                Selection = new Int32Rect((int)_dragStartTex.X, (int)_dragStartTex.Y, 0, 0);
+            }
+
             CaptureMouse();
             Cursor = Cursors.Cross;
             InvalidateVisual();
@@ -221,7 +337,7 @@ public class TextureSlicerCanvas : FrameworkElement
             _lastMouseScreen = pos;
             InvalidateVisual();
         }
-        else if (_dragMode == DragMode.Select)
+        else if (_dragMode == DragMode.SelectRect)
         {
             var curTex = ClampToTexture(ScreenToTexture(pos));
             int x1 = (int)Math.Floor(Math.Min(_dragStartTex.X, curTex.X));
@@ -238,6 +354,16 @@ public class TextureSlicerCanvas : FrameworkElement
             SelectionChanged?.Invoke(Selection);
             InvalidateVisual();
         }
+        else if (_dragMode == DragMode.SelectLasso)
+        {
+            var curTex = ClampToTexture(ScreenToTexture(pos));
+            if (LassoPoints.Count == 0 || (curTex - LassoPoints[^1]).Length >= 1.2)
+            {
+                LassoPoints.Add(curTex);
+                UpdateLassoBoundingRect();
+                InvalidateVisual();
+            }
+        }
 
         _lastMouseScreen = pos;
     }
@@ -245,6 +371,17 @@ public class TextureSlicerCanvas : FrameworkElement
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_dragMode == DragMode.SelectLasso)
+        {
+            UpdateLassoBoundingRect();
+            _dragMode = DragMode.None;
+            ReleaseMouseCapture();
+            Cursor = Cursors.Arrow;
+            SelectionChanged?.Invoke(Selection);
+            InvalidateVisual();
+            return;
+        }
+
         if (_dragMode != DragMode.None)
         {
             _dragMode = DragMode.None;
@@ -252,6 +389,32 @@ public class TextureSlicerCanvas : FrameworkElement
             Cursor = Cursors.Arrow;
             SelectionChanged?.Invoke(Selection);
         }
+    }
+
+    private void UpdateLassoBoundingRect()
+    {
+        if (Texture == null || LassoPoints.Count < 3)
+        {
+            Selection = Int32Rect.Empty;
+            return;
+        }
+
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        foreach (var p in LassoPoints)
+        {
+            if (p.X < minX) minX = p.X;
+            if (p.Y < minY) minY = p.Y;
+            if (p.X > maxX) maxX = p.X;
+            if (p.Y > maxY) maxY = p.Y;
+        }
+
+        int x1 = Math.Clamp((int)Math.Floor(minX), 0, Texture.PixelWidth);
+        int y1 = Math.Clamp((int)Math.Floor(minY), 0, Texture.PixelHeight);
+        int x2 = Math.Clamp((int)Math.Ceiling(maxX), 0, Texture.PixelWidth);
+        int y2 = Math.Clamp((int)Math.Ceiling(maxY), 0, Texture.PixelHeight);
+
+        Selection = new Int32Rect(x1, y1, Math.Max(0, x2 - x1), Math.Max(0, y2 - y1));
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)

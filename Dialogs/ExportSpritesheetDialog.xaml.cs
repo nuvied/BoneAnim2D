@@ -22,6 +22,7 @@ public partial class ExportSpritesheetDialog : Window
         ClipCombo.SelectedItem = initialClip ?? _project.Animations.FirstOrDefault();
 
         LayoutCombo.ItemsSource = Enum.GetValues<SpritesheetLayout>();
+        FitModeCombo.ItemsSource = Enum.GetValues<ExportFitMode>();
         PaletteModeCombo.ItemsSource = Enum.GetValues<PixelPaletteMode>();
         PresetPaletteCombo.ItemsSource = PixelArtProcessor.PresetPalettes.Keys.ToList();
         OutlineModeCombo.ItemsSource = Enum.GetValues<PixelOutlineMode>();
@@ -42,7 +43,9 @@ public partial class ExportSpritesheetDialog : Window
         PaddingSpinner.SetValueSilent(s.Padding);
         LayoutCombo.SelectedItem = s.Layout;
         ColumnsSpinner.SetValueSilent(s.GridColumns);
-        AutoFitCheck.IsChecked = s.AutoFit;
+        FitModeCombo.SelectedItem = s.FitMode;
+        CharOffXSpinner.SetValueSilent(s.CharacterOffsetX);
+        CharOffYSpinner.SetValueSilent(s.CharacterOffsetY);
         TextureFilterExportCheck.IsChecked = s.TextureFiltering;
         CamXSpinner.SetValueSilent(s.CameraX);
         CamYSpinner.SetValueSilent(s.CameraY);
@@ -52,6 +55,11 @@ public partial class ExportSpritesheetDialog : Window
         PixelArtEnabledCheck.IsChecked = pa.Enabled;
         PixelScaleSpinner.SetValueSilent(pa.PixelScale);
         AlphaThresholdSpinner.SetValueSilent(pa.AlphaThreshold);
+        OutputScaleSpinner.SetValueSilent(pa.OutputScale);
+        ShadingStepsSpinner.SetValueSilent(pa.ShadingSteps);
+        BrightnessSpinner.SetValueSilent(pa.Brightness);
+        ContrastSpinner.SetValueSilent(pa.Contrast);
+        SaturationSpinner.SetValueSilent(pa.Saturation);
         UpscaleBackCheck.IsChecked = pa.UpscaleToFrameSize;
         PaletteModeCombo.SelectedItem = pa.PaletteMode;
         PresetPaletteCombo.SelectedItem = PixelArtProcessor.PresetPalettes.ContainsKey(pa.PresetPaletteName)
@@ -63,6 +71,7 @@ public partial class ExportSpritesheetDialog : Window
         OutlineModeCombo.SelectedItem = pa.OutlineMode;
         OutlineThickSpinner.SetValueSilent(pa.OutlineThickness);
         OutlineColorBox.Text = pa.OutlineColorHex;
+        OutlineEachPartCheck.IsChecked = pa.OutlineEachPart;
         AutoTintOutlineCheck.IsChecked = pa.AutoTintOutline;
 
         _initializing = false;
@@ -80,7 +89,10 @@ public partial class ExportSpritesheetDialog : Window
         s.Padding = Math.Clamp((int)Math.Round(PaddingSpinner.Value), 0, 64);
         s.GridColumns = Math.Clamp((int)Math.Round(ColumnsSpinner.Value), 1, 128);
         if (LayoutCombo.SelectedItem is SpritesheetLayout layout) s.Layout = layout;
-        s.AutoFit = AutoFitCheck.IsChecked == true;
+        if (FitModeCombo.SelectedItem is ExportFitMode fitMode) s.FitMode = fitMode;
+        s.AutoFit = s.FitMode == ExportFitMode.ScaleToFit;
+        s.CharacterOffsetX = CharOffXSpinner.Value;
+        s.CharacterOffsetY = CharOffYSpinner.Value;
         s.TextureFiltering = TextureFilterExportCheck.IsChecked == true;
         s.CameraX = CamXSpinner.Value;
         s.CameraY = CamYSpinner.Value;
@@ -89,6 +101,11 @@ public partial class ExportSpritesheetDialog : Window
         pa.Enabled = PixelArtEnabledCheck.IsChecked == true;
         pa.PixelScale = Math.Clamp((int)Math.Round(PixelScaleSpinner.Value), 1, 16);
         pa.AlphaThreshold = Math.Clamp((int)Math.Round(AlphaThresholdSpinner.Value), 1, 254);
+        pa.OutputScale = Math.Clamp((int)Math.Round(OutputScaleSpinner.Value), 1, 8);
+        pa.ShadingSteps = Math.Clamp((int)Math.Round(ShadingStepsSpinner.Value), 0, 12);
+        pa.Brightness = Math.Clamp(BrightnessSpinner.Value, -0.5, 0.5);
+        pa.Contrast = Math.Clamp(ContrastSpinner.Value, 0.5, 2.0);
+        pa.Saturation = Math.Clamp(SaturationSpinner.Value, 0.0, 2.0);
         pa.UpscaleToFrameSize = UpscaleBackCheck.IsChecked == true;
         if (PaletteModeCombo.SelectedItem is PixelPaletteMode pm) pa.PaletteMode = pm;
         if (PresetPaletteCombo.SelectedItem is string presetName) pa.PresetPaletteName = presetName;
@@ -98,11 +115,17 @@ public partial class ExportSpritesheetDialog : Window
         if (OutlineModeCombo.SelectedItem is PixelOutlineMode om) pa.OutlineMode = om;
         pa.OutlineThickness = Math.Clamp((int)Math.Round(OutlineThickSpinner.Value), 1, 3);
         pa.OutlineColorHex = string.IsNullOrWhiteSpace(OutlineColorBox.Text) ? "#14101C" : OutlineColorBox.Text.Trim();
+        pa.OutlineEachPart = OutlineEachPartCheck.IsChecked == true;
         pa.AutoTintOutline = AutoTintOutlineCheck.IsChecked == true;
 
         // Update UI enable/visibility states
-        ManualCameraPanel.IsEnabled = !s.AutoFit;
-        ColumnsSpinner.IsEnabled = s.Layout == SpritesheetLayout.Grid;
+        bool allInOne = AllClipsSingleSheetCheck.IsChecked == true;
+        ClipCombo.IsEnabled = !allInOne;
+        LayoutCombo.IsEnabled = !allInOne;
+        CamXSpinner.IsEnabled = s.FitMode == ExportFitMode.ClipToFrame;
+        CamYSpinner.IsEnabled = s.FitMode == ExportFitMode.ClipToFrame;
+        ZoomSpinner.IsEnabled = s.FitMode != ExportFitMode.ScaleToFit;
+        ColumnsSpinner.IsEnabled = !allInOne && s.Layout == SpritesheetLayout.Grid;
         PixelArtOptionsPanel.IsEnabled = pa.Enabled;
 
         PresetPalettePanel.Visibility = pa.PaletteMode == PixelPaletteMode.Preset ? Visibility.Visible : Visibility.Collapsed;
@@ -114,8 +137,9 @@ public partial class ExportSpritesheetDialog : Window
 
         bool hasOutline = pa.OutlineMode != PixelOutlineMode.None;
         OutlineThickSpinner.IsEnabled = hasOutline;
-        OutlineColorBox.IsEnabled = hasOutline && !pa.AutoTintOutline;
+        OutlineColorBox.IsEnabled = (hasOutline && !pa.AutoTintOutline) || pa.OutlineEachPart;
         AutoTintOutlineCheck.IsEnabled = hasOutline;
+        OutputScaleSpinner.IsEnabled = !pa.UpscaleToFrameSize;
 
         if (PixelArtProcessor.TryParseHexColor(pa.OutlineColorHex, out var outCol))
             OutlineColorSwatch.Background = new SolidColorBrush(outCol);
@@ -164,30 +188,51 @@ public partial class ExportSpritesheetDialog : Window
         if (_initializing) return;
         ReadSettingsFromUi();
 
-        if (ClipCombo.SelectedItem is not AnimationClip clip)
-        {
-            SummaryText.Text = "No animation clip available.";
-            PreviewImage.Source = null;
-            return;
-        }
-
         try
         {
             bool showGuides = GuidesCheck.IsChecked == true;
-            var result = SpritesheetExporter.RenderSpritesheet(_project, clip, _project.ExportSettings, showGuides);
-            PreviewImage.Source = result.Bitmap;
-
+            bool allInOne = AllClipsSingleSheetCheck.IsChecked == true;
             var pa = _project.ExportSettings.PixelArt;
-            PreviewHeaderText.Text = pa.Enabled
-                ? $"PIXEL ART PREVIEW ({result.ActualFrameWidth}×{result.ActualFrameHeight} px per frame)"
-                : "SPRITESHEET PREVIEW (Transparent PNG)";
 
-            UpdatePaletteSwatches(result.ResolvedPalette ?? PixelArtProcessor.GetPreviewPaletteColors(pa));
+            if (allInOne)
+            {
+                var (result, clipRows) = SpritesheetExporter.RenderAllClipsSpritesheet(_project, _project.ExportSettings, showGuides);
+                PreviewImage.Source = result.Bitmap;
 
-            SummaryText.Text =
-                $"Clip: {clip.Name} ({clip.TotalFrames}f @ {clip.Fps} FPS)\n" +
-                $"Frames: {result.FrameCount} ({result.Columns} × {result.Rows}) | Cell: {result.ActualFrameWidth} × {result.ActualFrameHeight} px\n" +
-                $"Sheet Size: {result.SheetWidth} × {result.SheetHeight} px";
+                PreviewHeaderText.Text = pa.Enabled
+                    ? $"ALL CLIPS PIXEL ART ({result.ActualFrameWidth}×{result.ActualFrameHeight} px per frame)"
+                    : "ALL CLIPS COMBINED SPRITESHEET (1 Row per Clip)";
+
+                UpdatePaletteSwatches(result.ResolvedPalette ?? PixelArtProcessor.GetPreviewPaletteColors(pa));
+
+                SummaryText.Text =
+                    $"Clips: {clipRows.Count} (1 row each) | Total Frames: {result.FrameCount}\n" +
+                    $"Grid: {result.Columns} × {result.Rows} | Cell: {result.ActualFrameWidth} × {result.ActualFrameHeight} px\n" +
+                    $"Sheet Size: {result.SheetWidth} × {result.SheetHeight} px";
+            }
+            else
+            {
+                if (ClipCombo.SelectedItem is not AnimationClip clip)
+                {
+                    SummaryText.Text = "No animation clip available.";
+                    PreviewImage.Source = null;
+                    return;
+                }
+
+                var result = SpritesheetExporter.RenderSpritesheet(_project, clip, _project.ExportSettings, showGuides);
+                PreviewImage.Source = result.Bitmap;
+
+                PreviewHeaderText.Text = pa.Enabled
+                    ? $"PIXEL ART PREVIEW ({result.ActualFrameWidth}×{result.ActualFrameHeight} px per frame)"
+                    : "SPRITESHEET PREVIEW (Transparent PNG)";
+
+                UpdatePaletteSwatches(result.ResolvedPalette ?? PixelArtProcessor.GetPreviewPaletteColors(pa));
+
+                SummaryText.Text =
+                    $"Clip: {clip.Name} ({clip.TotalFrames}f @ {clip.Fps} FPS)\n" +
+                    $"Frames: {result.FrameCount} ({result.Columns} × {result.Rows}) | Cell: {result.ActualFrameWidth} × {result.ActualFrameHeight} px\n" +
+                    $"Sheet Size: {result.SheetWidth} × {result.SheetHeight} px";
+            }
         }
         catch (Exception ex)
         {
@@ -198,6 +243,25 @@ public partial class ExportSpritesheetDialog : Window
     private void SpinnerSettingsChanged(double _) => UpdatePreview();
     private void SettingsChanged(object sender, RoutedEventArgs e) => UpdatePreview();
     private void RefreshPreview_Click(object sender, RoutedEventArgs e) => UpdatePreview();
+
+    private void CenterOnCharacter_Click(object sender, RoutedEventArgs e)
+    {
+        if (ClipCombo.SelectedItem is not AnimationClip clip) return;
+        var times = SpritesheetExporter.GetSampleTimes(clip, _project.ExportSettings.ExportFps);
+        var b = SpritesheetExporter.ComputeAnimationBounds(_project, clip, times);
+        _project.ExportSettings.CameraX = Math.Round(b.X + b.Width / 2.0, 1);
+        _project.ExportSettings.CameraY = Math.Round(b.Y + b.Height / 2.0, 1);
+        _project.ExportSettings.CharacterOffsetX = 0;
+        _project.ExportSettings.CharacterOffsetY = 0;
+
+        _initializing = true;
+        CamXSpinner.SetValueSilent(_project.ExportSettings.CameraX);
+        CamYSpinner.SetValueSilent(_project.ExportSettings.CameraY);
+        CharOffXSpinner.SetValueSilent(0);
+        CharOffYSpinner.SetValueSilent(0);
+        _initializing = false;
+        UpdatePreview();
+    }
 
     private void LoadCustomPalette_Click(object sender, RoutedEventArgs e)
     {
@@ -232,33 +296,57 @@ public partial class ExportSpritesheetDialog : Window
     private void ExportPng_Click(object sender, RoutedEventArgs e)
     {
         ReadSettingsFromUi();
-        if (ClipCombo.SelectedItem is not AnimationClip clip)
+        bool allInOne = AllClipsSingleSheetCheck.IsChecked == true;
+        var clip = ClipCombo.SelectedItem as AnimationClip;
+        if (!allInOne && clip == null)
         {
             MessageBox.Show("Please select an animation clip to export.", "Export", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         string suffix = _project.ExportSettings.PixelArt.Enabled ? "pixelart" : "spritesheet";
+        string defaultName = allInOne
+            ? $"{_project.Name}_all_clips_{suffix}.png".Replace(' ', '_')
+            : $"{_project.Name}_{clip!.Name}_{suffix}.png".Replace(' ', '_');
+
         var dlg = new SaveFileDialog
         {
-            Title = "Export Spritesheet PNG",
+            Title = allInOne ? "Export Combined All-Clips Spritesheet PNG" : "Export Spritesheet PNG",
             Filter = "PNG Image (*.png)|*.png",
-            FileName = $"{_project.Name}_{clip.Name}_{suffix}.png".Replace(' ', '_')
+            FileName = defaultName
         };
 
         if (dlg.ShowDialog() != true) return;
 
         try
         {
-            var result = SpritesheetExporter.RenderSpritesheet(_project, clip, _project.ExportSettings, drawFrameGuides: false);
-            SpritesheetExporter.SavePng(result.Bitmap, dlg.FileName);
-
+            SpritesheetRenderResult result;
             string jsonMsg = string.Empty;
-            if (ExportJsonAtlasCheck.IsChecked == true)
+
+            if (allInOne)
             {
-                string jsonPath = System.IO.Path.ChangeExtension(dlg.FileName, ".json");
-                SpritesheetExporter.SaveJsonAtlas(result, clip, _project.ExportSettings, dlg.FileName, jsonPath);
-                jsonMsg = $"\nAtlas JSON: {jsonPath}";
+                var combined = SpritesheetExporter.RenderAllClipsSpritesheet(_project, _project.ExportSettings, drawFrameGuides: false);
+                result = combined.Result;
+                SpritesheetExporter.SavePng(result.Bitmap, dlg.FileName);
+
+                if (ExportJsonAtlasCheck.IsChecked == true)
+                {
+                    string jsonPath = System.IO.Path.ChangeExtension(dlg.FileName, ".json");
+                    SpritesheetExporter.SaveAllClipsJsonAtlas(result, combined.ClipRows, _project.ExportSettings, dlg.FileName, jsonPath);
+                    jsonMsg = $"\nAtlas JSON: {jsonPath}";
+                }
+            }
+            else
+            {
+                result = SpritesheetExporter.RenderSpritesheet(_project, clip!, _project.ExportSettings, drawFrameGuides: false);
+                SpritesheetExporter.SavePng(result.Bitmap, dlg.FileName);
+
+                if (ExportJsonAtlasCheck.IsChecked == true)
+                {
+                    string jsonPath = System.IO.Path.ChangeExtension(dlg.FileName, ".json");
+                    SpritesheetExporter.SaveJsonAtlas(result, clip!, _project.ExportSettings, dlg.FileName, jsonPath);
+                    jsonMsg = $"\nAtlas JSON: {jsonPath}";
+                }
             }
 
             MessageBox.Show(

@@ -104,10 +104,14 @@ public static class ProjectSerializer
     public static void InvalidateSpriteCache(string spriteId)
     {
         ImageCache.Remove(spriteId);
+        CrispSpriteRasterizer.Invalidate(spriteId);
+        MeshDeformer.InvalidatePixelCache(spriteId);
     }
 
     public static void ClearImageCache()
     {
         ImageCache.Clear();
+        CrispSpriteRasterizer.ClearCache();
+        MeshDeformer.ClearPixelCache();
     }
 }

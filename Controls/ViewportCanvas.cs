@@ -18,9 +18,13 @@ public class ViewportCanvas : FrameworkElement
     public bool ShowBones { get; set; } = true;
     public bool ShowGrid { get; set; } = true;
     public bool ShowBoneNames { get; set; } = true;
-    public bool TextureFiltering { get; set; } = true;
+    public bool TextureFiltering { get; set; } = false;
+    public bool LivePixelArtFx { get; set; } = false;
     public bool ShowOnionSkin { get; set; } = false;
     public bool ShowGroundLine { get; set; } = true;
+    public bool ShowExportFrame { get; set; } = true;
+    public bool ShowSpriteSelectionBox { get; set; } = true;
+    public double SpriteSelectionBoxPadding { get; set; } = 0.0;
     public bool EditSpriteGizmo { get; set; } = false;
     public System.Windows.Media.Imaging.BitmapSource? ReferenceImage { get; set; }
     public double ReferenceOpacity { get; set; } = 0.35;
@@ -43,7 +47,7 @@ public class ViewportCanvas : FrameworkElement
     public event Action<Bone, LocalPose, double?>? BonePoseChanged;
     public event Action<IkConstraint, Point>? IkTargetChanged;
     public event Action<string?>? IkSelected;
-    public event Action<SpriteAttachment>? SpriteTransformChanged;
+    public event Action<SpriteAttachment, double, double, bool>? SpriteTransformChanged;
     public event Action? WeightPaintStarted;
     public event Action? WeightsChanged;
 
@@ -144,6 +148,12 @@ public class ViewportCanvas : FrameworkElement
             DrawGroundLine(dc, worldToScreen);
         }
 
+        // Export Frame Reference Box
+        if (ShowExportFrame)
+        {
+            DrawExportFrameOverlay(dc, worldToScreen);
+        }
+
         // Onion Skinning (previous & next ghost frames in Animate Mode)
         if (ShowOnionSkin && !IsSetupMode && ActiveClip != null)
         {
@@ -153,10 +163,30 @@ public class ViewportCanvas : FrameworkElement
         _cachedTransforms = SkeletonSolver.Solve(Project, ActiveClip, CurrentTime, IsSetupMode);
 
         // Draw Sprites in world space
-        RenderOptions.SetBitmapScalingMode(this, TextureFiltering ? BitmapScalingMode.HighQuality : BitmapScalingMode.NearestNeighbor);
-        dc.PushTransform(new MatrixTransform(worldToScreen));
-        SpritesheetExporter.DrawSprites(dc, Project, _cachedTransforms, SelectedSpriteId, TextureFiltering, ActiveClip, CurrentTime, IsSetupMode);
-        dc.Pop();
+        if (!TextureFiltering || LivePixelArtFx)
+        {
+            RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
+            var crisp = CrispSpriteRasterizer.RenderWorldSpacePixelArt(Project, ActiveClip, CurrentTime, IsSetupMode, LivePixelArtFx);
+            if (crisp.HasValue)
+            {
+                dc.PushTransform(new MatrixTransform(worldToScreen));
+                dc.DrawImage(crisp.Value.Bitmap, crisp.Value.WorldRect);
+                dc.Pop();
+            }
+        }
+        else
+        {
+            RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
+            dc.PushTransform(new MatrixTransform(worldToScreen));
+            SpritesheetExporter.DrawSprites(dc, Project, _cachedTransforms, null, true, ActiveClip, CurrentTime, IsSetupMode);
+            dc.Pop();
+        }
+
+        // Draw constant-thickness screen-space selection indicator (never scales with sprite scale!)
+        if (ShowSpriteSelectionBox)
+        {
+            DrawSelectedSpriteIndicator(dc, worldToScreen);
+        }
 
         // Draw Mesh Wireframe, Weight Heatmap & Influence Capsule for selected mesh sprite
         _selectedSpriteMesh = null;
@@ -241,6 +271,59 @@ public class ViewportCanvas : FrameworkElement
         dc.DrawText(ft, new Point(8, gy - 14));
     }
 
+    private void DrawExportFrameOverlay(DrawingContext dc, Matrix worldToScreen)
+    {
+        if (Project?.ExportSettings == null) return;
+        var s = Project.ExportSettings;
+
+        double zoom = Math.Max(0.05, s.Zoom);
+        double fw = Math.Clamp(s.FrameWidth, 16, 2048);
+        double fh = Math.Clamp(s.FrameHeight, 16, 2048);
+        double camX = s.CameraX - s.CharacterOffsetX;
+        double camY = s.CameraY - s.CharacterOffsetY;
+
+        double worldW = fw / zoom;
+        double worldH = fh / zoom;
+        var tl = worldToScreen.Transform(new Point(camX - worldW / 2.0, camY - worldH / 2.0));
+        var br = worldToScreen.Transform(new Point(camX + worldW / 2.0, camY + worldH / 2.0));
+        var rect = new Rect(
+            Math.Min(tl.X, br.X),
+            Math.Min(tl.Y, br.Y),
+            Math.Max(2.0, Math.Abs(br.X - tl.X)),
+            Math.Max(2.0, Math.Abs(br.Y - tl.Y)));
+
+        var framePen = new Pen(new SolidColorBrush(Color.FromArgb(200, 198, 120, 221)), 1.5)
+        {
+            DashStyle = DashStyles.Dash
+        };
+        var cornerPen = new Pen(new SolidColorBrush(Color.FromRgb(198, 120, 221)), 2.5);
+        dc.DrawRectangle(null, framePen, rect);
+
+        // Crisp corner L-brackets
+        double cl = Math.Min(12.0, Math.Min(rect.Width, rect.Height) * 0.25);
+        dc.DrawLine(cornerPen, rect.TopLeft, new Point(rect.Left + cl, rect.Top));
+        dc.DrawLine(cornerPen, rect.TopLeft, new Point(rect.Left, rect.Top + cl));
+        dc.DrawLine(cornerPen, rect.TopRight, new Point(rect.Right - cl, rect.Top));
+        dc.DrawLine(cornerPen, rect.TopRight, new Point(rect.Right, rect.Top + cl));
+        dc.DrawLine(cornerPen, rect.BottomLeft, new Point(rect.Left + cl, rect.Bottom));
+        dc.DrawLine(cornerPen, rect.BottomLeft, new Point(rect.Left, rect.Bottom - cl));
+        dc.DrawLine(cornerPen, rect.BottomRight, new Point(rect.Right - cl, rect.Bottom));
+        dc.DrawLine(cornerPen, rect.BottomRight, new Point(rect.Right, rect.Bottom - cl));
+
+        var pa = s.PixelArt ?? new PixelArtSettings();
+        string label = pa.Enabled && pa.PixelScale > 1
+            ? $"EXPORT FRAME  {s.FrameWidth}×{s.FrameHeight}  (Pixel Grid: {Math.Max(8, s.FrameWidth / pa.PixelScale)}×{Math.Max(8, s.FrameHeight / pa.PixelScale)})"
+            : $"EXPORT FRAME  {s.FrameWidth}×{s.FrameHeight}";
+
+        var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var ft = new FormattedText(label, System.Globalization.CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight, new Typeface("Segoe UI SemiBold"), 10.0,
+            new SolidColorBrush(Color.FromRgb(220, 165, 240)), dpi);
+        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(180, 24, 26, 31)), null,
+            new Rect(rect.Left, rect.Top - ft.Height - 4, ft.Width + 8, ft.Height + 2));
+        dc.DrawText(ft, new Point(rect.Left + 4, rect.Top - ft.Height - 3));
+    }
+
     private void DrawOnionSkins(DrawingContext dc, Matrix worldToScreen)
     {
         if (Project == null || ActiveClip == null) return;
@@ -323,6 +406,67 @@ public class ViewportCanvas : FrameworkElement
         }
     }
 
+    private void DrawSelectedSpriteIndicator(DrawingContext dc, Matrix worldToScreen)
+    {
+        if (Project == null || string.IsNullOrEmpty(SelectedSpriteId)) return;
+        var spr = Project.Sprites.FirstOrDefault(s => s.Id == SelectedSpriteId);
+        if (spr == null || !SkeletonSolver.EvaluateSpriteVisibility(spr, ActiveClip, CurrentTime, IsSetupMode)) return;
+        var img = ProjectSerializer.GetSpriteImage(spr);
+        if (img == null) return;
+
+        // Constant 1.5px screen-space stroke thickness — completely independent of sprite scale or zoom!
+        var pen = new Pen(new SolidColorBrush(Color.FromRgb(229, 192, 123)), 1.5)
+        {
+            DashStyle = DashStyles.Dash
+        };
+        double pad = SpriteSelectionBoxPadding;
+
+        if (spr.UseMeshDeform && spr.Bindings.Count > 0)
+        {
+            var mesh = MeshDeformer.ComputeDeformedMesh(spr, img, _cachedTransforms);
+            var tl = worldToScreen.Transform(mesh.WorldBounds.TopLeft);
+            var br = worldToScreen.Transform(mesh.WorldBounds.BottomRight);
+            var rect = new Rect(
+                Math.Min(tl.X, br.X) - pad,
+                Math.Min(tl.Y, br.Y) - pad,
+                Math.Max(2, Math.Abs(br.X - tl.X) + pad * 2),
+                Math.Max(2, Math.Abs(br.Y - tl.Y) + pad * 2));
+            dc.DrawRectangle(null, pen, rect);
+            return;
+        }
+
+        // Compute oriented 4 corners in screen space, then offset outward by constant screen-pixel padding
+        var sprScreen = Matrix.Multiply(SpritesheetExporter.GetSpriteWorldMatrix(spr, img, _cachedTransforms, ActiveClip, CurrentTime, IsSetupMode), worldToScreen);
+        var p0 = sprScreen.Transform(new Point(0, 0));
+        var p1 = sprScreen.Transform(new Point(img.PixelWidth, 0));
+        var p2 = sprScreen.Transform(new Point(img.PixelWidth, img.PixelHeight));
+        var p3 = sprScreen.Transform(new Point(0, img.PixelHeight));
+
+        if (Math.Abs(pad) > 0.01)
+        {
+            var uAxis = p1 - p0;
+            if (uAxis.Length > 1e-4) uAxis.Normalize();
+            var vAxis = p3 - p0;
+            if (vAxis.Length > 1e-4) vAxis.Normalize();
+
+            p0 = p0 - uAxis * pad - vAxis * pad;
+            p1 = p1 + uAxis * pad - vAxis * pad;
+            p2 = p2 + uAxis * pad + vAxis * pad;
+            p3 = p3 - uAxis * pad + vAxis * pad;
+        }
+
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(p0, false, true);
+            ctx.LineTo(p1, true, false);
+            ctx.LineTo(p2, true, false);
+            ctx.LineTo(p3, true, false);
+        }
+        geo.Freeze();
+        dc.DrawGeometry(null, pen, geo);
+    }
+
     private void DrawSpriteEditGizmo(DrawingContext dc, Matrix worldToScreen)
     {
         if (Project == null || string.IsNullOrEmpty(SelectedSpriteId)) return;
@@ -331,7 +475,7 @@ public class ViewportCanvas : FrameworkElement
         var img = ProjectSerializer.GetSpriteImage(spr);
         if (img == null) return;
 
-        var sprWorld = SpritesheetExporter.GetSpriteWorldMatrix(spr, img, _cachedTransforms);
+        var sprWorld = SpritesheetExporter.GetSpriteWorldMatrix(spr, img, _cachedTransforms, ActiveClip, CurrentTime, IsSetupMode);
         var pivotWorld = sprWorld.Transform(new Point(spr.PivotX * img.PixelWidth, spr.PivotY * img.PixelHeight));
         var pivotScreen = worldToScreen.Transform(pivotWorld);
 
@@ -355,7 +499,9 @@ public class ViewportCanvas : FrameworkElement
         };
         foreach (var bone in Project.Bones)
         {
-            if (string.IsNullOrEmpty(bone.ParentId)) continue;
+            if (!bone.Visible || string.IsNullOrEmpty(bone.ParentId)) continue;
+            var parentBone = Project.Bones.FirstOrDefault(b => b.Id == bone.ParentId);
+            if (parentBone != null && !parentBone.Visible) continue;
             if (!_cachedTransforms.TryGetValue(bone.Id, out var tf)) continue;
             if (!_cachedTransforms.TryGetValue(bone.ParentId, out var parentTf)) continue;
 
@@ -367,6 +513,7 @@ public class ViewportCanvas : FrameworkElement
         // Draw bones
         foreach (var bone in Project.Bones)
         {
+            if (!bone.Visible) continue;
             if (!_cachedTransforms.TryGetValue(bone.Id, out var tf)) continue;
 
             bool isSelected = bone.Id == SelectedBoneId;
@@ -598,11 +745,12 @@ public class ViewportCanvas : FrameworkElement
             if (spr != null && img != null)
             {
                 var worldToScreen = GetWorldToScreenMatrix();
-                var sprWorld = SpritesheetExporter.GetSpriteWorldMatrix(spr, img, _cachedTransforms);
+                var sprWorld = SpritesheetExporter.GetSpriteWorldMatrix(spr, img, _cachedTransforms, ActiveClip, CurrentTime, IsSetupMode);
                 var pivotScreen = worldToScreen.Transform(sprWorld.Transform(new Point(spr.PivotX * img.PixelWidth, spr.PivotY * img.PixelHeight)));
 
                 _dragSprite = spr;
-                _dragSpriteStartOffset = new Point(spr.OffsetX, spr.OffsetY);
+                var (curOffX, curOffY, _, _) = SkeletonSolver.EvaluateSpriteTransform(spr, ActiveClip, CurrentTime, IsSetupMode);
+                _dragSpriteStartOffset = new Point(curOffX, curOffY);
                 Matrix boneWorld = (!string.IsNullOrEmpty(spr.BoneId) && _cachedTransforms.TryGetValue(spr.BoneId, out var btf))
                     ? btf.WorldMatrix : Matrix.Identity;
                 _dragSpriteInvBoneWorld = boneWorld;
@@ -723,13 +871,14 @@ public class ViewportCanvas : FrameworkElement
                 {
                     var curBoneLocal = _dragSpriteInvBoneWorld.Transform(wm);
                     var delta = curBoneLocal - _dragSpriteStartBoneLocalMouse;
-                    _dragSprite.OffsetX = Math.Round(_dragSpriteStartOffset.X + delta.X, 2);
-                    _dragSprite.OffsetY = Math.Round(_dragSpriteStartOffset.Y + delta.Y, 2);
+                    double newOffX = Math.Round(_dragSpriteStartOffset.X + delta.X, 2);
+                    double newOffY = Math.Round(_dragSpriteStartOffset.Y + delta.Y, 2);
+                    SpriteTransformChanged?.Invoke(_dragSprite, newOffX, newOffY, true);
                 }
                 else
                 {
                     // Convert mouse world pos into sprite pixel UV space (0..1)
-                    var sprWorld = SpritesheetExporter.GetSpriteWorldMatrix(_dragSprite, img, _cachedTransforms);
+                    var sprWorld = SpritesheetExporter.GetSpriteWorldMatrix(_dragSprite, img, _cachedTransforms, ActiveClip, CurrentTime, IsSetupMode);
                     if (sprWorld.HasInverse)
                     {
                         var invSpr = sprWorld;
@@ -743,11 +892,11 @@ public class ViewportCanvas : FrameworkElement
                         var newBoneLocalPivot = _dragSpriteInvBoneWorld.Transform(newWorldPivot);
                         _dragSprite.PivotX = newPx;
                         _dragSprite.PivotY = newPy;
-                        _dragSprite.OffsetX = Math.Round(newBoneLocalPivot.X, 2);
-                        _dragSprite.OffsetY = Math.Round(newBoneLocalPivot.Y, 2);
+                        double newOffX = Math.Round(newBoneLocalPivot.X, 2);
+                        double newOffY = Math.Round(newBoneLocalPivot.Y, 2);
+                        SpriteTransformChanged?.Invoke(_dragSprite, newOffX, newOffY, false);
                     }
                 }
-                SpriteTransformChanged?.Invoke(_dragSprite);
                 InvalidateVisual();
             }
             return;
@@ -901,7 +1050,7 @@ public class ViewportCanvas : FrameworkElement
         if (!string.IsNullOrEmpty(SelectedBoneId))
         {
             var selBone = Project.Bones.FirstOrDefault(b => b.Id == SelectedBoneId);
-            if (selBone != null && _cachedTransforms.TryGetValue(selBone.Id, out var stf))
+            if (selBone != null && selBone.Visible && _cachedTransforms.TryGetValue(selBone.Id, out var stf))
             {
                 var sOrigin = worldToScreen.Transform(stf.WorldOrigin);
                 var sTip = worldToScreen.Transform(stf.WorldTip);
@@ -921,6 +1070,7 @@ public class ViewportCanvas : FrameworkElement
         for (int i = Project.Bones.Count - 1; i >= 0; i--)
         {
             var bone = Project.Bones[i];
+            if (!bone.Visible) continue;
             if (!_cachedTransforms.TryGetValue(bone.Id, out var tf)) continue;
 
             var sOrigin = worldToScreen.Transform(tf.WorldOrigin);

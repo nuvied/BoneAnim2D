@@ -272,7 +272,56 @@ public static class PixelArtProcessor
         List<Color>? palette)
     {
         bool useDither = settings.OrderedDithering && settings.DitherStrength > 0.001;
-        double ditherAmp = Math.Clamp(settings.DitherStrength, 0.0, 1.0) * 56.0;
+        double ditherAmp = Math.Clamp(settings.DitherStrength, 0.0, 1.0) * 64.0;
+
+        // 0. Pixelator-style Brightness / Contrast / Saturation & Shading Steps
+        bool adjustColor = Math.Abs(settings.Brightness) > 0.001 ||
+                           Math.Abs(settings.Contrast - 1.0) > 0.001 ||
+                           Math.Abs(settings.Saturation - 1.0) > 0.001 ||
+                           settings.ShadingSteps >= 2;
+
+        if (adjustColor)
+        {
+            double br = Math.Clamp(settings.Brightness, -0.5, 0.5);
+            double ct = Math.Clamp(settings.Contrast, 0.5, 2.0);
+            double sat = Math.Clamp(settings.Saturation, 0.0, 2.0);
+            int steps = settings.ShadingSteps;
+
+            for (int i = 0; i < bgra.Length; i += 4)
+            {
+                if (bgra[i + 3] == 0) continue;
+
+                double r = bgra[i + 2] / 255.0;
+                double g = bgra[i + 1] / 255.0;
+                double b = bgra[i] / 255.0;
+
+                r = (r + br - 0.5) * ct + 0.5;
+                g = (g + br - 0.5) * ct + 0.5;
+                b = (b + br - 0.5) * ct + 0.5;
+
+                double luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                r = Math.Clamp(luma + (r - luma) * sat, 0.0, 1.0);
+                g = Math.Clamp(luma + (g - luma) * sat, 0.0, 1.0);
+                b = Math.Clamp(luma + (b - luma) * sat, 0.0, 1.0);
+
+                if (steps >= 2)
+                {
+                    double l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    if (l > 0.0001)
+                    {
+                        double ql = Math.Floor(l * steps + 0.5) / steps;
+                        double ratio = ql / l;
+                        r = Math.Clamp(r * ratio, 0.0, 1.0);
+                        g = Math.Clamp(g * ratio, 0.0, 1.0);
+                        b = Math.Clamp(b * ratio, 0.0, 1.0);
+                    }
+                }
+
+                bgra[i + 2] = (byte)Math.Round(r * 255.0);
+                bgra[i + 1] = (byte)Math.Round(g * 255.0);
+                bgra[i] = (byte)Math.Round(b * 255.0);
+            }
+        }
 
         // 1. Color Quantization / Palette Mapping
         if (settings.PaletteMode == PixelPaletteMode.Posterize)

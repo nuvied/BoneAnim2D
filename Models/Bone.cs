@@ -14,6 +14,7 @@ public class Bone
     public double ScaleY { get; set; } = 1.0;
     public double Length { get; set; } = 60.0;
     public string ColorHex { get; set; } = "#4A9EFF";
+    public bool Visible { get; set; } = true;
 
     public override string ToString() => Name;
 }

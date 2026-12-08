@@ -7,6 +7,13 @@ public enum SpritesheetLayout
     Grid
 }
 
+public enum ExportFitMode
+{
+    ClipToFrame,
+    ExtendFrameToFit,
+    ScaleToFit
+}
+
 public enum PixelPaletteMode
 {
     None,
@@ -38,10 +45,18 @@ public class PixelArtSettings
     public bool OrderedDithering { get; set; } = false;
     public double DitherStrength { get; set; } = 0.25;  // 0.0..1.0
 
+    // Pixelator-style color & shading controls
+    public double Brightness { get; set; } = 0.0;       // -0.5..0.5
+    public double Contrast { get; set; } = 1.0;         // 0.5..2.0
+    public double Saturation { get; set; } = 1.0;       // 0.0..2.0
+    public int ShadingSteps { get; set; } = 0;          // 0 = off, 2..12 = cel/luminance bands
+
     public PixelOutlineMode OutlineMode { get; set; } = PixelOutlineMode.None;
     public int OutlineThickness { get; set; } = 1;      // 1..3
     public string OutlineColorHex { get; set; } = "#14101C";
     public bool AutoTintOutline { get; set; } = false;
+    public bool OutlineEachPart { get; set; } = false;  // Per-limb crisp 1px outline before compositing
+    public int OutputScale { get; set; } = 1;           // Integer nearest-neighbor export multiplier (1..8)
 }
 
 public class ExportSettings
@@ -55,8 +70,11 @@ public class ExportSettings
     public double CameraX { get; set; } = 0;
     public double CameraY { get; set; } = -40;
     public double Zoom { get; set; } = 1.0;
-    public bool AutoFit { get; set; } = true;
-    public bool TextureFiltering { get; set; } = true;
+    public double CharacterOffsetX { get; set; } = 0; // Independent character nudge inside export frame
+    public double CharacterOffsetY { get; set; } = 0;
+    public ExportFitMode FitMode { get; set; } = ExportFitMode.ClipToFrame;
+    public bool AutoFit { get; set; } = false; // Legacy compatibility
+    public bool TextureFiltering { get; set; } = false;
     public PixelArtSettings PixelArt { get; set; } = new();
 }
 

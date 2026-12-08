@@ -23,6 +23,7 @@ public partial class PackedTextureSlicerDialog : Window
     // Remember last loaded packed texture during the session for convenience
     private static BitmapSource? _lastTexture;
     private static string? _lastTextureName;
+    private static string? _lastTexturePath;
 
     public event Action<SpriteAttachment, bool>? PieceAttached;
 
@@ -76,6 +77,7 @@ public partial class PackedTextureSlicerDialog : Window
 
             _lastTexture = formatted;
             _lastTextureName = Path.GetFileName(dlg.FileName);
+            _lastTexturePath = dlg.FileName;
             SlicerCanvas.ExistingRegions.Clear();
             SetLoadedTexture(formatted, _lastTextureName);
             FeedbackText.Text = string.Empty;
@@ -91,6 +93,20 @@ public partial class PackedTextureSlicerDialog : Window
         SlicerCanvas.SetTexture(tex);
         TextureInfoText.Text = $"{name}  ({tex.PixelWidth} × {tex.PixelHeight} px)";
         UpdateSelectionUi(Int32Rect.Empty);
+    }
+
+    private void RectToolBtn_Click(object sender, RoutedEventArgs e)
+    {
+        SlicerCanvas.ToolMode = SlicerToolMode.Rectangle;
+        RectToolBtn.IsChecked = true;
+        LassoToolBtn.IsChecked = false;
+    }
+
+    private void LassoToolBtn_Click(object sender, RoutedEventArgs e)
+    {
+        SlicerCanvas.ToolMode = SlicerToolMode.Lasso;
+        RectToolBtn.IsChecked = false;
+        LassoToolBtn.IsChecked = true;
     }
 
     private void FitView_Click(object sender, RoutedEventArgs e)
@@ -112,18 +128,7 @@ public partial class PackedTextureSlicerDialog : Window
         RectHBox.Text = rect.Height.ToString();
         _suppressEvents = false;
 
-        if (SlicerCanvas.Texture != null && rect.Width > 0 && rect.Height > 0 &&
-            rect.X >= 0 && rect.Y >= 0 &&
-            rect.X + rect.Width <= SlicerCanvas.Texture.PixelWidth &&
-            rect.Y + rect.Height <= SlicerCanvas.Texture.PixelHeight)
-        {
-            var cropped = new CroppedBitmap(SlicerCanvas.Texture, rect);
-            CropPreviewImage.Source = cropped;
-        }
-        else
-        {
-            CropPreviewImage.Source = null;
-        }
+        CropPreviewImage.Source = SlicerCanvas.ExtractSelectedBitmap();
 
         UpdateAttachControlsState();
     }
@@ -167,6 +172,7 @@ public partial class PackedTextureSlicerDialog : Window
         h = Math.Clamp(h, 0, tex.PixelHeight - y);
 
         var rect = new Int32Rect(x, y, w, h);
+        SlicerCanvas.ClearLasso();
         SlicerCanvas.Selection = rect;
         SlicerCanvas.Refresh();
         UpdateSelectionUi(rect);
@@ -174,19 +180,16 @@ public partial class PackedTextureSlicerDialog : Window
 
     private void AutoTrim_Click(object sender, RoutedEventArgs e)
     {
-        var tex = SlicerCanvas.Texture;
         var sel = SlicerCanvas.Selection;
-        if (tex == null || sel.Width <= 0 || sel.Height <= 0) return;
+        var pixels = SlicerCanvas.ExtractSelectedPixelsBgra(out int w, out int h);
+        if (pixels == null || w <= 0 || h <= 0) return;
 
-        int stride = sel.Width * 4;
-        byte[] pixels = new byte[stride * sel.Height];
-        tex.CopyPixels(sel, pixels, stride, 0);
-
-        int minX = sel.Width, minY = sel.Height, maxX = -1, maxY = -1;
-        for (int py = 0; py < sel.Height; py++)
+        int stride = w * 4;
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int py = 0; py < h; py++)
         {
             int rowOff = py * stride;
-            for (int px = 0; px < sel.Width; px++)
+            for (int px = 0; px < w; px++)
             {
                 byte alpha = pixels[rowOff + px * 4 + 3];
                 if (alpha > 4)
@@ -235,9 +238,11 @@ public partial class PackedTextureSlicerDialog : Window
 
         try
         {
-            var cropped = new CroppedBitmap(tex, sel);
+            var extracted = SlicerCanvas.ExtractSelectedBitmap();
+            if (extracted == null) return;
+
             var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(cropped));
+            encoder.Frames.Add(BitmapFrame.Create(extracted));
             using var ms = new MemoryStream();
             encoder.Save(ms);
             string base64 = Convert.ToBase64String(ms.ToArray());
@@ -249,11 +254,17 @@ public partial class PackedTextureSlicerDialog : Window
 
             int maxZ = _project.Sprites.Count > 0 ? _project.Sprites.Max(s => s.ZOrder) : 0;
 
+            bool isRectOnly = SlicerCanvas.LassoPoints.Count < 3;
             var attachment = new SpriteAttachment
             {
                 Name = pieceName,
                 BoneId = selectedBone?.BoneId,
                 ImageBase64 = base64,
+                SourcePath = _lastTexturePath,
+                SourceRectX = isRectOnly ? sel.X : 0,
+                SourceRectY = isRectOnly ? sel.Y : 0,
+                SourceRectW = isRectOnly ? sel.Width : 0,
+                SourceRectH = isRectOnly ? sel.Height : 0,
                 OffsetX = 0,
                 OffsetY = 0,
                 PivotX = 0.5,

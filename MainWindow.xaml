@@ -41,6 +41,8 @@
                 <MenuItem Header="_Duplicate Bone (+ Hierarchy)" InputGestureText="Ctrl+D" Click="DuplicateBone_Click"/>
                 <MenuItem Header="_Import Sprite PNG..." Click="ImportSprite_Click"/>
                 <MenuItem Header="Slice from _Packed Texture..." Click="OpenPackedTextureSlicer_Click"/>
+                <MenuItem Header="_Reload Selected Sprite Texture" Click="ReloadSpriteTexture_Click"/>
+                <MenuItem Header="Reload _All Sprite Textures" Click="ReloadAllSpriteTextures_Click"/>
                 <Separator/>
                 <MenuItem Header="Set _Keyframe (Selected Bone)" InputGestureText="K" Click="SetKey_Click"/>
                 <MenuItem Header="Key _All Bones" Click="KeyAll_Click"/>
@@ -54,6 +56,8 @@
                 <MenuItem Header="Delete Active _IK" Click="DeleteIkConstraint_Click"/>
             </MenuItem>
             <MenuItem Header="_View">
+                <MenuItem Header="Animation _Preview Window..." Click="OpenPreviewWindow_Click"/>
+                <MenuItem Header="_Export Frame Settings..." Click="OpenExportFrameSettings_Click"/>
                 <MenuItem Header="_Reset Camera" Click="ResetCamera_Click"/>
                 <Separator/>
                 <MenuItem Header="Load _Reference Image..." Click="LoadReferenceImage_Click"/>
@@ -79,11 +83,17 @@
                     <CheckBox x:Name="ShowMeshCheck" Content="Mesh/Weights" IsChecked="True" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
                     <CheckBox x:Name="ShowOnionSkinCheck" Content="Onion" ToolTip="Show previous (red) and next (green) ghost frames" IsChecked="False" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
                     <CheckBox x:Name="ShowGroundCheck" Content="Ground" IsChecked="True" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
-                    <CheckBox x:Name="TextureFilterCheck" Content="Filter" ToolTip="Uncheck for crisp Nearest-Neighbor pixel art rendering" IsChecked="True" Margin="0,0,10,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="ShowExportFrameCheck" Content="Frame" ToolTip="Show Export Frame reference box on viewport" IsChecked="True" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="ShowSelBoxCheck" Content="Sel Box" ToolTip="Show/hide selected sprite selection indicator" IsChecked="True" Margin="0,0,4,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <controls:NumericSpinner x:Name="SelBoxPadSpinner" Width="52" ToolTip="Adjust selection box size/padding (screen px)" Step="2" Minimum="-40" Maximum="60" Decimals="0" Margin="0,0,8,0" ValueChanged="SelBoxPadSpinner_ValueChanged"/>
+                    <CheckBox x:Name="TextureFilterCheck" Content="Filter" ToolTip="Uncheck for crisp pixel-grid rendering on all rotated &amp; deformed sprites" IsChecked="False" Margin="0,0,8,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <CheckBox x:Name="LivePixelFxCheck" Content="Pixel FX" ToolTip="Preview Export Pixel Art downscale, palette, dithering &amp; outline live while editing" IsChecked="False" Margin="0,0,4,0" Checked="ViewportOptions_Changed" Unchecked="ViewportOptions_Changed"/>
+                    <controls:NumericSpinner x:Name="PixelFxScaleSpinner" Width="48" ToolTip="Pixel FX downscale factor (1..16)" Step="1" Minimum="1" Maximum="16" Decimals="0" Margin="0,0,10,0" ValueChanged="PixelFxScaleSpinner_ValueChanged"/>
                     <Button Content="Reset View" Click="ResetCamera_Click" Margin="0,0,8,0"/>
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                    <Button Content="Preview" ToolTip="Open resizable live Animation Preview window" Click="OpenPreviewWindow_Click" Margin="0,0,6,0"/>
                     <Button Content="Open" Click="OpenProject_Click" Margin="0,0,4,0"/>
                     <Button Content="Save" Click="SaveProject_Click" Margin="0,0,10,0"/>
                     <Button Content="Export Spritesheet..." Background="{StaticResource AccentBrush}" Foreground="White" FontWeight="SemiBold" Click="ExportSpritesheet_Click" Margin="0,0,4,0"/>
@@ -126,10 +136,28 @@
                             <Button Content="+ 2-IK" ToolTip="Create 2-Bone IK constraint using selected bone (lower) and its parent (upper)" Click="AddIkConstraint_Click" Margin="0,0,4,3" Padding="6,3"/>
                             <Button Content="Flip IK" ToolTip="Flip bend direction of active IK constraint" Click="FlipIkBend_Click" Margin="0,0,4,3" Padding="5,3"/>
                             <Button Content="Del IK" ToolTip="Delete active IK constraint" Click="DeleteIkConstraint_Click" Margin="0,0,4,3" Padding="5,3"/>
+                            <Button Content="Show All" ToolTip="Show all hidden bones" Click="ShowAllBones_Click" Margin="0,0,4,3" Padding="5,3"/>
                             <Button Content="Delete" Click="DeleteBone_Click" Padding="6,3" Margin="0,0,0,3"/>
                         </WrapPanel>
                         <ListBox x:Name="BoneListBox" Grid.Row="2" SelectionChanged="BoneListBox_SelectionChanged"
-                                 DisplayMemberPath="DisplayName"/>
+                                 HorizontalContentAlignment="Stretch">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel LastChildFill="True" Margin="0,1">
+                                        <Button DockPanel.Dock="Right"
+                                                Content="{Binding EyeLabel}"
+                                                ToolTip="Toggle bone visibility"
+                                                Click="ToggleBoneVisibility_Click"
+                                                Tag="{Binding Bone}"
+                                                Padding="5,0" MinWidth="24" Height="18" FontSize="10.5"
+                                                Margin="4,0,0,0"/>
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   Opacity="{Binding NameOpacity}"
+                                                   VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </Grid>
 
                     <!-- Sprites List -->
@@ -177,7 +205,11 @@
                         <TextBlock Text="BONE INSPECTOR" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6"/>
                         <StackPanel x:Name="BoneInspectorPanel">
                             <TextBlock Text="Name" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
-                            <TextBox x:Name="BoneNameBox" Margin="0,2,0,6" LostFocus="BoneInspector_Edited" KeyDown="InspectorTextBox_KeyDown"/>
+                            <DockPanel Margin="0,2,0,6">
+                                <CheckBox x:Name="BoneVisibleCheck" DockPanel.Dock="Right" Content="Visible" IsChecked="True" Margin="8,0,0,0"
+                                          Checked="BoneInspector_Edited" Unchecked="BoneInspector_Edited"/>
+                                <TextBox x:Name="BoneNameBox" LostFocus="BoneInspector_Edited" KeyDown="InspectorTextBox_KeyDown"/>
+                            </DockPanel>
 
                             <TextBlock Text="Parent Bone" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
                             <ComboBox x:Name="BoneParentCombo" Margin="0,2,0,8" SelectionChanged="BoneParentCombo_SelectionChanged"/>
@@ -242,6 +274,16 @@
                             <TextBlock Text="Attached Bone" FontSize="11" Foreground="{StaticResource TextSecondary}"/>
                             <ComboBox x:Name="SpriteBoneCombo" Margin="0,2,0,6" SelectionChanged="SpriteBoneCombo_SelectionChanged"/>
 
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Content="↻ Reload Tex" ToolTip="Reload texture from disk without changing position, rotation, scale, or pivot" Click="ReloadSpriteTexture_Click" Padding="6,4"/>
+                                <Button Grid.Column="2" Content="Replace Tex..." ToolTip="Pick a new image file for this sprite while keeping its position, rotation, scale, and pivot" Click="ReplaceSpriteTexture_Click" Padding="6,4"/>
+                            </Grid>
+
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -290,6 +332,12 @@
                                 </StackPanel>
                             </Grid>
 
+                            <UniformGrid Columns="3" Margin="0,0,0,6">
+                                <Button Content="Scale 1×" ToolTip="Set sprite scale to 1×" Click="SpriteScale1x_Click" Margin="0,0,4,0" Padding="4,3"/>
+                                <Button Content="Scale 2×" ToolTip="Scale sprite directly to 2×" Click="SpriteScale2x_Click" Margin="0,0,4,0" Padding="4,3"/>
+                                <Button Content="Scale 4×" ToolTip="Scale sprite directly to 4×" Click="SpriteScale4x_Click" Padding="4,3"/>
+                            </UniformGrid>
+
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -306,10 +354,14 @@
                                 </StackPanel>
                             </Grid>
 
-                            <WrapPanel Margin="0,4,0,8">
+                            <TextBlock Text="Alpha / Opacity (0..1)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                            <controls:NumericSpinner x:Name="SpriteAlphaSpinner" Step="0.05" Minimum="0" Maximum="1" Decimals="2" ShowSlider="True" SliderMin="0" SliderMax="1" Margin="0,0,0,6"
+                                                     SliderDragStarted="InspectorSlider_DragStarted" ValueChanged="SpriteSpinner_ValueChanged"/>
+
+                            <WrapPanel Margin="0,2,0,8">
                                 <CheckBox x:Name="SpriteVisibleCheck" Content="Visible" IsChecked="True" Margin="0,0,10,0"
                                           Checked="SpriteInspector_Edited" Unchecked="SpriteInspector_Edited"/>
-                                <Button Content="Key Visibility" ToolTip="Keyframe sprite Visible state at current playhead (for blinking / sprite swapping)"
+                                <Button Content="Key Sprite" ToolTip="Keyframe sprite Offset, Scale, Visible &amp; Alpha at current playhead"
                                         Click="KeySpriteVis_Click" Padding="7,2"/>
                             </WrapPanel>
 

@@ -34,8 +34,24 @@ public class SpriteVisibilityKeyframe
 {
     public double Time { get; set; }
     public bool Visible { get; set; } = true;
+    public double Alpha { get; set; } = 1.0;
+    public double? OffsetX { get; set; }
+    public double? OffsetY { get; set; }
+    public double? ScaleX { get; set; }
+    public double? ScaleY { get; set; }
+    public EasingType Easing { get; set; } = EasingType.Linear;
 
-    public SpriteVisibilityKeyframe Clone() => new() { Time = Time, Visible = Visible };
+    public SpriteVisibilityKeyframe Clone() => new()
+    {
+        Time = Time,
+        Visible = Visible,
+        Alpha = Alpha,
+        OffsetX = OffsetX,
+        OffsetY = OffsetY,
+        ScaleX = ScaleX,
+        ScaleY = ScaleY,
+        Easing = Easing
+    };
 }
 
 public class SpriteVisibilityTrack
