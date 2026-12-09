@@ -8,6 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>BoneAnim2D</AssemblyName>
     <RootNamespace>BoneAnim2D</RootNamespace>
+    <DefaultItemExcludes>$(DefaultItemExcludes);installer\**;release_dist\**</DefaultItemExcludes>
   </PropertyGroup>
 
 </Project>
