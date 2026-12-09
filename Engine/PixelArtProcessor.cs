@@ -369,9 +369,26 @@ public static class PixelArtProcessor
             }
         }
 
+        // 1.5 Post-Quantization Silhouette & Interior 1px Speck Cleanup
+        if (settings.CleanupEnabled)
+        {
+            PixelArtCleanup.CleanSilhouette(bgra, width, height, settings);
+            if (settings.CleanInteriorNoise)
+            {
+                PixelArtCleanup.CleanInteriorColorSpecks(bgra, width, height);
+            }
+        }
+
         // 2. Crisp Pixel Outline
         if (settings.OutlineMode != PixelOutlineMode.None && settings.OutlineThickness > 0)
         {
+            byte[]? preOutlineAlpha = null;
+            if (settings.CleanupEnabled && settings.ChamferOutlineCorners)
+            {
+                preOutlineAlpha = new byte[width * height];
+                for (int i = 0, p = 0; p < preOutlineAlpha.Length; p++, i += 4)
+                    preOutlineAlpha[p] = bgra[i + 3];
+            }
             int passes = Math.Clamp(settings.OutlineThickness, 1, 3);
             bool eightWay = settings.OutlineMode == PixelOutlineMode.EightWay;
             Color fixedColor = TryParseHexColor(settings.OutlineColorHex, out var c)
@@ -430,6 +447,11 @@ public static class PixelArtProcessor
                         }
                     }
                 }
+            }
+
+            if (preOutlineAlpha != null)
+            {
+                PixelArtCleanup.ChamferOutlineCorners(bgra, preOutlineAlpha, width, height);
             }
         }
     }

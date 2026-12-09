@@ -7,17 +7,33 @@ namespace BoneAnim2D.Engine;
 
 /// <summary>
 /// True pixel-accurate software rasterizer for 2D rigged sprites (both rigid and mesh-deformed).
-/// Unlike WPF's DrawingContext (which blurs rotated/scaled bitmaps even in NearestNeighbor mode),
-/// this rasterizer inverse-maps each destination pixel center directly into source pixel coordinates
-/// with exact point sampling and hard alpha compositing — matching Pixelator's razor-sharp output.
+/// Supports:
+/// - Raw Point-Sampling
+/// - Multi-pass EPX / Scale2x (RotSprite-style) edge-directed pre-upscaled rotation
+/// - 3x3 Subpixel Plurality/Mode Supersampling with tweakable Corner Coverage cutoff (clips jagged corner whiskers without blurring)
+/// - Per-part and composite morphological 1px bump/spur/notch cleanup
 /// </summary>
 public static class CrispSpriteRasterizer
 {
     private record CachedBgra(int Width, int Height, byte[] Pixels);
-    private static readonly Dictionary<string, CachedBgra> SpritePixelCache = new();
+    private record CachedEpxBgra(int Width, int Height, int ScaleFactor, int AlphaThreshold, byte[] Pixels);
 
-    public static void ClearCache() => SpritePixelCache.Clear();
-    public static void Invalidate(string spriteId) => SpritePixelCache.Remove(spriteId);
+    private static readonly Dictionary<string, CachedBgra> SpritePixelCache = new();
+    private static readonly Dictionary<string, CachedEpxBgra> SpriteEpxCache = new();
+
+    private static readonly double[] SubOffsets3 = { 1.0 / 6.0, 0.5, 5.0 / 6.0 };
+
+    public static void ClearCache()
+    {
+        SpritePixelCache.Clear();
+        SpriteEpxCache.Clear();
+    }
+
+    public static void Invalidate(string spriteId)
+    {
+        SpritePixelCache.Remove(spriteId);
+        SpriteEpxCache.Remove(spriteId);
+    }
 
     private static CachedBgra GetPixels(SpriteAttachment sprite, BitmapSource img)
     {
@@ -38,6 +54,22 @@ public static class CrispSpriteRasterizer
         return cached;
     }
 
+    private static CachedEpxBgra GetEpxPixels(SpriteAttachment sprite, BitmapSource img, int alphaThreshold)
+    {
+        int quantizedThresh = Math.Clamp((alphaThreshold / 8) * 8, 1, 254);
+        if (SpriteEpxCache.TryGetValue(sprite.Id, out var cached) && cached.AlphaThreshold == quantizedThresh)
+            return cached;
+
+        var raw = GetPixels(sprite, img);
+        byte[] epxBuf = PixelArtCleanup.UpscaleEPXMultiPass(
+            raw.Pixels, raw.Width, raw.Height, quantizedThresh,
+            out int outW, out int outH, out int scale);
+
+        var entry = new CachedEpxBgra(outW, outH, scale, quantizedThresh, epxBuf);
+        SpriteEpxCache[sprite.Id] = entry;
+        return entry;
+    }
+
     /// <summary>
     /// Renders an entire rigged frame onto a crisp straight-alpha Bgra32 buffer of size (outW x outH).
     /// </summary>
@@ -51,13 +83,22 @@ public static class CrispSpriteRasterizer
         Matrix worldToFrame,
         int alphaThreshold = 128,
         bool outlineEachPart = false,
-        Color? partOutlineColor = null)
+        Color? partOutlineColor = null,
+        PixelArtSettings? cleanupSettings = null)
     {
         var transforms = SkeletonSolver.Solve(project, clip, time, isSetupMode);
         byte[] frameBuf = new byte[outW * outH * 4];
-        byte[]? partBuf = outlineEachPart ? new byte[outW * outH * 4] : null;
+
+        bool doCleanup = cleanupSettings is { CleanupEnabled: true };
+        bool isolateEachPart = outlineEachPart || doCleanup;
+        byte[]? partBuf = isolateEachPart ? new byte[outW * outH * 4] : null;
+
         Color partOutCol = partOutlineColor ?? Color.FromRgb(20, 16, 20);
         int thresh = Math.Clamp(alphaThreshold, 1, 254);
+        PixelSamplingMode sampling = doCleanup ? cleanupSettings!.SamplingMode : PixelSamplingMode.PointSample;
+        int requiredSubHits = doCleanup
+            ? Math.Clamp((int)Math.Round(cleanupSettings!.CornerCoverage * 9.0), 1, 9)
+            : 5;
 
         foreach (var sprite in project.Sprites.OrderBy(s => s.ZOrder))
         {
@@ -71,37 +112,70 @@ public static class CrispSpriteRasterizer
             var img = ProjectSerializer.GetSpriteImage(sprite);
             if (img == null) continue;
 
-            byte[] target = outlineEachPart ? partBuf! : frameBuf;
-            if (outlineEachPart)
+            byte[] target = isolateEachPart ? partBuf! : frameBuf;
+            if (isolateEachPart)
                 Array.Clear(target, 0, target.Length);
 
-            double writeAlpha = outlineEachPart ? 1.0 : spriteAlpha;
+            double writeAlpha = isolateEachPart ? 1.0 : spriteAlpha;
 
             if (sprite.UseMeshDeform && sprite.Bindings.Count > 0)
             {
-                RasterizeDeformedMeshCrisp(sprite, img, transforms, worldToFrame, target, outW, outH, thresh, writeAlpha);
+                RasterizeDeformedMeshCrisp(
+                    sprite, img, transforms, worldToFrame, target, outW, outH,
+                    thresh, writeAlpha, sampling, requiredSubHits);
             }
             else
             {
                 var sprWorld = SpritesheetExporter.GetSpriteWorldMatrix(sprite, img, transforms, clip, time, isSetupMode);
                 var sprToFrame = Matrix.Multiply(sprWorld, worldToFrame);
-                RasterizeRigidSpriteCrisp(sprite, img, sprToFrame, target, outW, outH, thresh, writeAlpha);
+                RasterizeRigidSpriteCrisp(
+                    sprite, img, sprToFrame, target, outW, outH,
+                    thresh, writeAlpha, sampling, requiredSubHits);
             }
 
-            if (outlineEachPart)
+            if (isolateEachPart)
             {
-                ApplyPartOutline4Way(target, outW, outH, partOutCol);
+                if (doCleanup)
+                {
+                    PixelArtCleanup.CleanSilhouette(target, outW, outH, cleanupSettings!);
+                    if (cleanupSettings!.CleanInteriorNoise)
+                        PixelArtCleanup.CleanInteriorColorSpecks(target, outW, outH);
+                }
+
+                if (outlineEachPart)
+                {
+                    byte[]? preAlpha = (doCleanup && cleanupSettings!.ChamferOutlineCorners)
+                        ? CaptureAlphaMask(target, outW, outH)
+                        : null;
+                    ApplyPartOutline4Way(target, outW, outH, partOutCol);
+                    if (preAlpha != null)
+                        PixelArtCleanup.ChamferOutlineCorners(target, preAlpha, outW, outH);
+                }
+
                 CompositeOver(frameBuf, target, spriteAlpha);
             }
+        }
+
+        if (doCleanup)
+        {
+            PixelArtCleanup.CleanSilhouette(frameBuf, outW, outH, cleanupSettings!);
         }
 
         return frameBuf;
     }
 
+    private static byte[] CaptureAlphaMask(byte[] bgra, int w, int h)
+    {
+        byte[] mask = new byte[w * h];
+        for (int i = 0, p = 0; p < mask.Length; p++, i += 4)
+            mask[p] = bgra[i + 3];
+        return mask;
+    }
+
     /// <summary>
     /// Renders all visible sprites (both rigid and mesh-deformed) onto a tight world-space pixel grid
     /// so rotating, scaling, and posing in the live viewport snaps to true crisp pixel-art pixels.
-    /// Optionally applies the project's Pixel Art FX (downscale, palette, dithering, outline) live.
+    /// Optionally applies the project's Pixel Art FX (downscale, cleanup, palette, dithering, outline) live.
     /// </summary>
     public static (BitmapSource Bitmap, Rect WorldRect)? RenderWorldSpacePixelArt(
         ProjectData project,
@@ -171,7 +245,6 @@ public static class CrispSpriteRasterizer
         int bufW = Math.Max(2, (int)Math.Round(worldW / pixelScale));
         int bufH = Math.Max(2, (int)Math.Round(worldH / pixelScale));
 
-        // Guard against extreme scale explosions
         double extraScale = 1.0;
         const int maxDim = 1024;
         if (bufW > maxDim || bufH > maxDim)
@@ -193,7 +266,8 @@ public static class CrispSpriteRasterizer
             bufW, bufH, worldToBuf,
             alphaThreshold: applyPixelArtFx ? pa.AlphaThreshold : 128,
             outlineEachPart: applyPixelArtFx && pa.OutlineEachPart,
-            partOutlineColor: partOutlineCol);
+            partOutlineColor: partOutlineCol,
+            cleanupSettings: applyPixelArtFx ? pa : null);
 
         if (applyPixelArtFx)
         {
@@ -219,20 +293,41 @@ public static class CrispSpriteRasterizer
         int outW,
         int outH,
         int alphaThreshold,
-        double spriteAlpha)
+        double spriteAlpha,
+        PixelSamplingMode samplingMode,
+        int requiredSubHits)
     {
         if (!sprToFrame.HasInverse) return;
 
-        var src = GetPixels(sprite, img);
-        int srcW = src.Width;
-        int srcH = src.Height;
-        byte[] srcBuf = src.Pixels;
+        var raw = GetPixels(sprite, img);
+        int origW = raw.Width;
+        int origH = raw.Height;
+
+        byte[] srcBuf;
+        int sampleW, sampleH;
+        double sampleScale;
+
+        if (samplingMode != PixelSamplingMode.PointSample)
+        {
+            var epx = GetEpxPixels(sprite, img, alphaThreshold);
+            srcBuf = epx.Pixels;
+            sampleW = epx.Width;
+            sampleH = epx.Height;
+            sampleScale = epx.ScaleFactor;
+        }
+        else
+        {
+            srcBuf = raw.Pixels;
+            sampleW = origW;
+            sampleH = origH;
+            sampleScale = 1.0;
+        }
 
         // Compute tight destination bounding box of the 4 transformed corners
         var c0 = sprToFrame.Transform(new Point(0, 0));
-        var c1 = sprToFrame.Transform(new Point(srcW, 0));
-        var c2 = sprToFrame.Transform(new Point(srcW, srcH));
-        var c3 = sprToFrame.Transform(new Point(0, srcH));
+        var c1 = sprToFrame.Transform(new Point(origW, 0));
+        var c2 = sprToFrame.Transform(new Point(origW, origH));
+        var c3 = sprToFrame.Transform(new Point(0, origH));
 
         int minX = Math.Max(0, (int)Math.Floor(Math.Min(Math.Min(c0.X, c1.X), Math.Min(c2.X, c3.X))));
         int maxX = Math.Min(outW - 1, (int)Math.Ceiling(Math.Max(Math.Max(c0.X, c1.X), Math.Max(c2.X, c3.X))));
@@ -244,36 +339,86 @@ public static class CrispSpriteRasterizer
         var inv = sprToFrame;
         inv.Invert();
 
-        // Incremental affine stepping in source space (super fast, zero allocations)
-        double m11 = inv.M11, m12 = inv.M12;
-        double m21 = inv.M21, m22 = inv.M22;
-        double ox = inv.OffsetX, oy = inv.OffsetY;
+        double m11 = inv.M11 * sampleScale, m12 = inv.M12 * sampleScale;
+        double m21 = inv.M21 * sampleScale, m22 = inv.M22 * sampleScale;
+        double ox = inv.OffsetX * sampleScale, oy = inv.OffsetY * sampleScale;
 
         int dstStride = outW * 4;
 
+        if (samplingMode != PixelSamplingMode.RotSpriteSupersample)
+        {
+            for (int y = minY; y <= maxY; y++)
+            {
+                double py = y + 0.5;
+                double rowBaseX = py * m21 + ox;
+                double rowBaseY = py * m22 + oy;
+                int rowOff = y * dstStride;
+
+                for (int x = minX; x <= maxX; x++)
+                {
+                    double px = x + 0.5;
+                    int ix = (int)Math.Floor(px * m11 + rowBaseX);
+                    int iy = (int)Math.Floor(px * m12 + rowBaseY);
+                    if ((uint)ix >= (uint)sampleW || (uint)iy >= (uint)sampleH) continue;
+
+                    int sIdx = (iy * sampleW + ix) * 4;
+                    if (srcBuf[sIdx + 3] < alphaThreshold) continue;
+
+                    BlendPixel(dst, rowOff + x * 4, srcBuf[sIdx], srcBuf[sIdx + 1], srcBuf[sIdx + 2], spriteAlpha);
+                }
+            }
+            return;
+        }
+
+        // 3x3 Subpixel Plurality/Mode Supersampling (clips barely-intersecting jagged corner spikes without blurring!)
+        Span<uint> hitColors = stackalloc uint[9];
+
         for (int y = minY; y <= maxY; y++)
         {
-            double py = y + 0.5;
-            double rowBaseX = py * m21 + ox;
-            double rowBaseY = py * m22 + oy;
             int rowOff = y * dstStride;
 
             for (int x = minX; x <= maxX; x++)
             {
-                double px = x + 0.5;
-                double sx = px * m11 + rowBaseX;
-                double sy = px * m12 + rowBaseY;
+                int hitCount = 0;
+                uint centerCol = 0;
+                bool centerHit = false;
 
-                int ix = (int)Math.Floor(sx);
-                int iy = (int)Math.Floor(sy);
-                if ((uint)ix >= (uint)srcW || (uint)iy >= (uint)srcH) continue;
+                for (int syIdx = 0; syIdx < 3; syIdx++)
+                {
+                    double py = y + SubOffsets3[syIdx];
+                    double rbx = py * m21 + ox;
+                    double rby = py * m22 + oy;
 
-                int sIdx = (iy * srcW + ix) * 4;
-                byte a = srcBuf[sIdx + 3];
-                if (a < alphaThreshold) continue;
+                    for (int sxIdx = 0; sxIdx < 3; sxIdx++)
+                    {
+                        double px = x + SubOffsets3[sxIdx];
+                        int ix = (int)Math.Floor(px * m11 + rbx);
+                        int iy = (int)Math.Floor(px * m12 + rby);
+                        if ((uint)ix >= (uint)sampleW || (uint)iy >= (uint)sampleH) continue;
 
-                int dIdx = rowOff + x * 4;
-                BlendPixel(dst, dIdx, srcBuf[sIdx], srcBuf[sIdx + 1], srcBuf[sIdx + 2], spriteAlpha);
+                        int sIdx = (iy * sampleW + ix) * 4;
+                        if (srcBuf[sIdx + 3] < alphaThreshold) continue;
+
+                        uint col = (uint)(srcBuf[sIdx] | (srcBuf[sIdx + 1] << 8) | (srcBuf[sIdx + 2] << 16));
+                        hitColors[hitCount++] = col;
+                        if (syIdx == 1 && sxIdx == 1)
+                        {
+                            centerCol = col;
+                            centerHit = true;
+                        }
+                    }
+                }
+
+                if (hitCount < requiredSubHits) continue;
+
+                uint chosen = PickPluralityColor(hitColors[..hitCount], centerHit ? centerCol : hitColors[0]);
+                BlendPixel(
+                    dst,
+                    rowOff + x * 4,
+                    (byte)(chosen & 0xFF),
+                    (byte)((chosen >> 8) & 0xFF),
+                    (byte)((chosen >> 16) & 0xFF),
+                    spriteAlpha);
             }
         }
     }
@@ -287,22 +432,83 @@ public static class CrispSpriteRasterizer
         int outW,
         int outH,
         int alphaThreshold,
-        double spriteAlpha)
+        double spriteAlpha,
+        PixelSamplingMode samplingMode,
+        int requiredSubHits)
     {
         var mesh = MeshDeformer.ComputeDeformedMesh(sprite, img, transforms);
-        var src = GetPixels(sprite, img);
-        int srcW = src.Width;
-        int srcH = src.Height;
-        byte[] srcBuf = src.Pixels;
+
+        byte[] srcBuf;
+        int srcW, srcH;
+        if (samplingMode != PixelSamplingMode.PointSample)
+        {
+            var epx = GetEpxPixels(sprite, img, alphaThreshold);
+            srcBuf = epx.Pixels;
+            srcW = epx.Width;
+            srcH = epx.Height;
+        }
+        else
+        {
+            var raw = GetPixels(sprite, img);
+            srcBuf = raw.Pixels;
+            srcW = raw.Width;
+            srcH = raw.Height;
+        }
 
         int cols = mesh.Cols;
         int rows = mesh.Rows;
         int rowStride = cols + 1;
-        int dstStride = outW * 4;
 
-        var screenPts = new Point[mesh.Positions.Length];
+        if (samplingMode != PixelSamplingMode.RotSpriteSupersample)
+        {
+            int dstStride = outW * 4;
+            var screenPts = new Point[mesh.Positions.Length];
+            for (int i = 0; i < mesh.Positions.Length; i++)
+                screenPts[i] = worldToFrame.Transform(mesh.Positions[i]);
+
+            for (int r = 0; r < rows; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    int i00 = r * rowStride + c;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + rowStride;
+                    int i11 = i01 + 1;
+
+                    RasterizeTriangleCrisp(dst, outW, outH, dstStride, srcBuf, srcW, srcH, alphaThreshold, spriteAlpha,
+                        screenPts[i00], mesh.Uvs[i00],
+                        screenPts[i10], mesh.Uvs[i10],
+                        screenPts[i11], mesh.Uvs[i11]);
+
+                    RasterizeTriangleCrisp(dst, outW, outH, dstStride, srcBuf, srcW, srcH, alphaThreshold, spriteAlpha,
+                        screenPts[i00], mesh.Uvs[i00],
+                        screenPts[i11], mesh.Uvs[i11],
+                        screenPts[i01], mesh.Uvs[i01]);
+                }
+            }
+            return;
+        }
+
+        // Render entire deformed mesh at 3x subpixel resolution so internal triangle seams sum seamlessly without cracks,
+        // then downsample 3x3 -> 1x1 via coverage threshold & plurality/mode color vote!
+        int subW = outW * 3;
+        int subH = outH * 3;
+        int subStride = subW * 4;
+        byte[] subBuf = new byte[subStride * subH];
+
+        var subPts = new Point[mesh.Positions.Length];
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+
         for (int i = 0; i < mesh.Positions.Length; i++)
-            screenPts[i] = worldToFrame.Transform(mesh.Positions[i]);
+        {
+            var pt = worldToFrame.Transform(mesh.Positions[i]);
+            if (pt.X < minX) minX = pt.X;
+            if (pt.Y < minY) minY = pt.Y;
+            if (pt.X > maxX) maxX = pt.X;
+            if (pt.Y > maxY) maxY = pt.Y;
+            subPts[i] = new Point(pt.X * 3.0, pt.Y * 3.0);
+        }
 
         for (int r = 0; r < rows; r++)
         {
@@ -313,17 +519,94 @@ public static class CrispSpriteRasterizer
                 int i01 = i00 + rowStride;
                 int i11 = i01 + 1;
 
-                RasterizeTriangleCrisp(dst, outW, outH, dstStride, srcBuf, srcW, srcH, alphaThreshold, spriteAlpha,
-                    screenPts[i00], mesh.Uvs[i00],
-                    screenPts[i10], mesh.Uvs[i10],
-                    screenPts[i11], mesh.Uvs[i11]);
+                RasterizeTriangleCrisp(subBuf, subW, subH, subStride, srcBuf, srcW, srcH, alphaThreshold, 1.0,
+                    subPts[i00], mesh.Uvs[i00],
+                    subPts[i10], mesh.Uvs[i10],
+                    subPts[i11], mesh.Uvs[i11]);
 
-                RasterizeTriangleCrisp(dst, outW, outH, dstStride, srcBuf, srcW, srcH, alphaThreshold, spriteAlpha,
-                    screenPts[i00], mesh.Uvs[i00],
-                    screenPts[i11], mesh.Uvs[i11],
-                    screenPts[i01], mesh.Uvs[i01]);
+                RasterizeTriangleCrisp(subBuf, subW, subH, subStride, srcBuf, srcW, srcH, alphaThreshold, 1.0,
+                    subPts[i00], mesh.Uvs[i00],
+                    subPts[i11], mesh.Uvs[i11],
+                    subPts[i01], mesh.Uvs[i01]);
             }
         }
+
+        int bx0 = Math.Max(0, (int)Math.Floor(minX));
+        int bx1 = Math.Min(outW - 1, (int)Math.Ceiling(maxX));
+        int by0 = Math.Max(0, (int)Math.Floor(minY));
+        int by1 = Math.Min(outH - 1, (int)Math.Ceiling(maxY));
+
+        Span<uint> hitColors = stackalloc uint[9];
+        int outStride = outW * 4;
+
+        for (int y = by0; y <= by1; y++)
+        {
+            int outRowOff = y * outStride;
+            for (int x = bx0; x <= bx1; x++)
+            {
+                int hitCount = 0;
+                uint centerCol = 0;
+                bool centerHit = false;
+
+                for (int dy = 0; dy < 3; dy++)
+                {
+                    int sy = y * 3 + dy;
+                    int subRowOff = sy * subStride;
+                    for (int dx = 0; dx < 3; dx++)
+                    {
+                        int sx = x * 3 + dx;
+                        int sIdx = subRowOff + sx * 4;
+                        if (subBuf[sIdx + 3] == 0) continue;
+
+                        uint col = (uint)(subBuf[sIdx] | (subBuf[sIdx + 1] << 8) | (subBuf[sIdx + 2] << 16));
+                        hitColors[hitCount++] = col;
+                        if (dy == 1 && dx == 1)
+                        {
+                            centerCol = col;
+                            centerHit = true;
+                        }
+                    }
+                }
+
+                if (hitCount < requiredSubHits) continue;
+
+                uint chosen = PickPluralityColor(hitColors[..hitCount], centerHit ? centerCol : hitColors[0]);
+                BlendPixel(
+                    dst,
+                    outRowOff + x * 4,
+                    (byte)(chosen & 0xFF),
+                    (byte)((chosen >> 8) & 0xFF),
+                    (byte)((chosen >> 16) & 0xFF),
+                    spriteAlpha);
+            }
+        }
+    }
+
+    private static uint PickPluralityColor(ReadOnlySpan<uint> hits, uint tieBreakCenter)
+    {
+        if (hits.Length <= 2)
+            return tieBreakCenter;
+
+        uint bestCol = tieBreakCenter;
+        int bestCount = 0;
+
+        for (int i = 0; i < hits.Length; i++)
+        {
+            uint c = hits[i];
+            int count = 0;
+            for (int j = 0; j < hits.Length; j++)
+            {
+                if (hits[j] == c) count++;
+            }
+
+            if (count > bestCount || (count == bestCount && c == tieBreakCenter))
+            {
+                bestCount = count;
+                bestCol = c;
+            }
+        }
+
+        return bestCol;
     }
 
     private static void RasterizeTriangleCrisp(

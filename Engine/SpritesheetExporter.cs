@@ -264,7 +264,7 @@ public static class SpritesheetExporter
         // and use our true point-sampled CrispSpriteRasterizer so resized/rotated sprites stay 100% razor-sharp!
         if (!settings.TextureFiltering)
         {
-            return RenderCrispStandardSpritesheet(project, clip, times, fw, fh, pad, cols, rows, camX, camY, zoom, drawFrameGuides);
+            return RenderCrispStandardSpritesheet(project, clip, times, fw, fh, pad, cols, rows, camX, camY, zoom, drawFrameGuides, pa);
         }
 
         var visual = new DrawingVisual();
@@ -318,7 +318,8 @@ public static class SpritesheetExporter
         List<double> times,
         int fw, int fh, int pad, int cols, int rows,
         double camX, double camY, double zoom,
-        bool drawFrameGuides)
+        bool drawFrameGuides,
+        PixelArtSettings? cleanupSettings = null)
     {
         int frameCount = times.Count;
         int sheetW = cols * fw + Math.Max(0, cols - 1) * pad;
@@ -333,7 +334,9 @@ public static class SpritesheetExporter
         for (int i = 0; i < frameCount; i++)
         {
             byte[] frameBuf = CrispSpriteRasterizer.RenderCrispFrame(
-                project, clip, times[i], isSetupMode: false, fw, fh, viewMat, alphaThreshold: 128);
+                project, clip, times[i], isSetupMode: false, fw, fh, viewMat,
+                alphaThreshold: 128,
+                cleanupSettings: cleanupSettings);
 
             int col = i % cols;
             int row = i / cols;
@@ -387,7 +390,8 @@ public static class SpritesheetExporter
                 lowW, lowH, lowViewMat,
                 alphaThreshold: pa.AlphaThreshold,
                 outlineEachPart: pa.OutlineEachPart,
-                partOutlineColor: partOutlineCol);
+                partOutlineColor: partOutlineCol,
+                cleanupSettings: pa);
             frameBuffers.Add(buf);
         }
 
@@ -505,7 +509,8 @@ public static class SpritesheetExporter
                         lowW, lowH, lowViewMat,
                         alphaThreshold: pa.AlphaThreshold,
                         outlineEachPart: pa.OutlineEachPart,
-                        partOutlineColor: partOutlineCol);
+                        partOutlineColor: partOutlineCol,
+                        cleanupSettings: pa);
                     allFrames.Add((cr.RowIndex, c, buf));
                 }
             }
@@ -557,7 +562,9 @@ public static class SpritesheetExporter
                 for (int c = 0; c < cr.SampleTimes.Count; c++)
                 {
                     byte[] frameBuf = CrispSpriteRasterizer.RenderCrispFrame(
-                        project, cr.Clip, cr.SampleTimes[c], isSetupMode: false, fw, fh, viewMat, alphaThreshold: 128);
+                        project, cr.Clip, cr.SampleTimes[c], isSetupMode: false, fw, fh, viewMat,
+                        alphaThreshold: 128,
+                        cleanupSettings: pa);
                     BlitBuffer(sheetBuf, stdSheetW, frameBuf, fw, fh, c * (fw + pad), cr.RowIndex * (fh + pad));
                 }
             }

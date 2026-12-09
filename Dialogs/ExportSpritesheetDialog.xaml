@@ -143,6 +143,9 @@
                             </StackPanel>
 
                             <CheckBox x:Name="TextureFilterExportCheck" Content="Smooth Filtering (Uncheck for Crisp Pixels)" IsChecked="False" Margin="0,6,0,0" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+                            <CheckBox x:Name="GeneralCleanupMirrorCheck" Content="Pixel Cleanup: Trim Jagged Corners &amp; 1px Bumps"
+                                      ToolTip="Uses RotSprite EPX + subpixel mode voting &amp; morphological spur clipping (tweak details in Pixel Art tab)"
+                                      IsChecked="True" Margin="0,6,0,0" Checked="GeneralCleanupMirror_Changed" Unchecked="GeneralCleanupMirror_Changed"/>
                             <CheckBox x:Name="GuidesCheck" Content="Show Frame Guides in Preview" IsChecked="True" Margin="0,6,0,0" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
                         </StackPanel>
                     </ScrollViewer>
@@ -152,7 +155,60 @@
                 <TabItem x:Name="PixelArtTab" Header="Pixel Art">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10">
                         <StackPanel>
-                            <CheckBox x:Name="PixelArtEnabledCheck" Content="Enable Pixel Art Pipeline" FontWeight="SemiBold"
+                            <!-- Pixel Art Edge, Corner & 1px Bump Cleanup (Works in both Crisp Standard & Pixel Art Pipeline!) -->
+                            <TextBlock Text="PIXEL CLEANUP &amp; ANTI-JAGGIE" FontWeight="SemiBold" FontSize="10.5" Foreground="{StaticResource AccentSuccess}" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="CleanupEnabledCheck" Content="Clean Jagged Corners &amp; Clip 1px Bumps" FontWeight="SemiBold"
+                                      ToolTip="Applies RotSprite EPX pre-upscaling, 3×3 subpixel mode coverage trimming, and morphological 1px bump/spur pruning"
+                                      IsChecked="True" Margin="0,0,0,6"
+                                      Checked="CleanupEnabledCheck_Changed" Unchecked="CleanupEnabledCheck_Changed"/>
+
+                            <StackPanel x:Name="CleanupOptionsPanel" Margin="0,0,0,8">
+                                <TextBlock Text="Rotation / Deformation Sampling" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                <ComboBox x:Name="SamplingModeCombo"
+                                          ToolTip="PointSample: raw nearest-neighbor | RotSpriteEPX: 8× Scale2x edge-directed rotation | RotSpriteSupersample: 8× EPX + 3×3 mode voting &amp; corner trim"
+                                          SelectionChanged="SettingsChanged" Margin="0,0,0,6"/>
+
+                                <StackPanel x:Name="CornerCoveragePanel" Margin="0,0,0,6">
+                                    <TextBlock Text="Corner Trim / Coverage Cutoff (0.15..0.90)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <controls:NumericSpinner x:Name="CornerCoverageSpinner"
+                                                             ToolTip="Higher values shave off barely-poking jagged corner pixels (0.55 = balanced, 0.70+ = strong corner trim)"
+                                                             Step="0.05" Minimum="0.15" Maximum="0.90" Decimals="2" ShowSlider="True" SliderMin="0.15" SliderMax="0.90"
+                                                             ValueChanged="SpinnerSettingsChanged"/>
+                                </StackPanel>
+
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="90"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Clip 1px Bumps / Spurs (0..3)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <controls:NumericSpinner x:Name="BumpClipLevelSpinner"
+                                                                 ToolTip="0=Off | 1=Flat-wall warts &amp; orphans | 2=Warts + corner spurs (keeps 1px swords) | 3=Aggressive all 1px tips"
+                                                                 Step="1" Minimum="0" Maximum="3" Decimals="0" ShowSlider="True" SliderMin="0" SliderMax="3"
+                                                                 ValueChanged="SpinnerSettingsChanged"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Passes (1..3)" FontSize="11" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,2"/>
+                                        <controls:NumericSpinner x:Name="CleanupPassesSpinner" Step="1" Minimum="1" Maximum="3" Decimals="0" ValueChanged="SpinnerSettingsChanged"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <CheckBox x:Name="FillNotchesCheck" Content="Heal 1px Pinholes &amp; Flat-Edge Dents"
+                                          ToolTip="Fills 1px missing-tooth notches and pinholes without bridging gaps between limbs"
+                                          Margin="0,1,0,3" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+                                <CheckBox x:Name="CleanInteriorNoiseCheck" Content="Remove Isolated 1px Interior Color Specks"
+                                          ToolTip="Replaces stray single-pixel color noise while preserving 1px lines and Bayer dithering"
+                                          Margin="0,1,0,3" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+                                <CheckBox x:Name="ChamferOutlineCornersCheck" Content="Chamfer Blocky 90° Outline L-Corners"
+                                          ToolTip="Strips extra double-pixel square corners on outlines for sleek 1px diagonal curves"
+                                          Margin="0,1,0,2" Checked="SettingsChanged" Unchecked="SettingsChanged"/>
+                            </StackPanel>
+
+                            <Separator Margin="0,0,0,8"/>
+
+                            <CheckBox x:Name="PixelArtEnabledCheck" Content="Enable Downscale / Palette / Outline Pipeline" FontWeight="SemiBold"
                                       Foreground="{StaticResource AccentWarning}" Margin="0,0,0,10"
                                       Checked="SettingsChanged" Unchecked="SettingsChanged"/>
 

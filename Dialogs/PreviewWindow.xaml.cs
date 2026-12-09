@@ -172,7 +172,8 @@ public partial class PreviewWindow : Window
                 lowW, lowH, lowMat,
                 alphaThreshold: pa.AlphaThreshold,
                 outlineEachPart: pa.OutlineEachPart,
-                partOutlineColor: partCol);
+                partOutlineColor: partCol,
+                cleanupSettings: pa);
 
             List<Color>? palette = pa.PaletteMode switch
             {
@@ -194,7 +195,8 @@ public partial class PreviewWindow : Window
         {
             byte[] buf = CrispSpriteRasterizer.RenderCrispFrame(
                 _project, _activeClip, _currentTime, isSetupMode: false,
-                w, h, viewMat, alphaThreshold: 128);
+                w, h, viewMat, alphaThreshold: 128,
+                cleanupSettings: _project.ExportSettings.PixelArt);
             var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, buf, w * 4);
             bmp.Freeze();
             PreviewImage.Source = bmp;

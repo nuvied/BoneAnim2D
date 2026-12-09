@@ -26,6 +26,7 @@ public partial class ExportSpritesheetDialog : Window
         PaletteModeCombo.ItemsSource = Enum.GetValues<PixelPaletteMode>();
         PresetPaletteCombo.ItemsSource = PixelArtProcessor.PresetPalettes.Keys.ToList();
         OutlineModeCombo.ItemsSource = Enum.GetValues<PixelOutlineMode>();
+        SamplingModeCombo.ItemsSource = Enum.GetValues<PixelSamplingMode>();
 
         var s = _project.ExportSettings;
         var pa = s.PixelArt;
@@ -50,6 +51,17 @@ public partial class ExportSpritesheetDialog : Window
         CamXSpinner.SetValueSilent(s.CameraX);
         CamYSpinner.SetValueSilent(s.CameraY);
         ZoomSpinner.SetValueSilent(s.Zoom);
+
+        // Pixel Cleanup & Anti-Jaggie settings
+        CleanupEnabledCheck.IsChecked = pa.CleanupEnabled;
+        GeneralCleanupMirrorCheck.IsChecked = pa.CleanupEnabled;
+        SamplingModeCombo.SelectedItem = pa.SamplingMode;
+        CornerCoverageSpinner.SetValueSilent(pa.CornerCoverage);
+        BumpClipLevelSpinner.SetValueSilent(pa.BumpClipLevel);
+        CleanupPassesSpinner.SetValueSilent(pa.CleanupPasses);
+        FillNotchesCheck.IsChecked = pa.FillNotches;
+        CleanInteriorNoiseCheck.IsChecked = pa.CleanInteriorNoise;
+        ChamferOutlineCornersCheck.IsChecked = pa.ChamferOutlineCorners;
 
         // Pixel Art settings
         PixelArtEnabledCheck.IsChecked = pa.Enabled;
@@ -98,6 +110,15 @@ public partial class ExportSpritesheetDialog : Window
         s.CameraY = CamYSpinner.Value;
         s.Zoom = Math.Clamp(ZoomSpinner.Value, 0.05, 10.0);
 
+        pa.CleanupEnabled = CleanupEnabledCheck.IsChecked == true;
+        if (SamplingModeCombo.SelectedItem is PixelSamplingMode sm) pa.SamplingMode = sm;
+        pa.CornerCoverage = Math.Clamp(CornerCoverageSpinner.Value, 0.15, 0.90);
+        pa.BumpClipLevel = Math.Clamp((int)Math.Round(BumpClipLevelSpinner.Value), 0, 3);
+        pa.CleanupPasses = Math.Clamp((int)Math.Round(CleanupPassesSpinner.Value), 1, 3);
+        pa.FillNotches = FillNotchesCheck.IsChecked == true;
+        pa.CleanInteriorNoise = CleanInteriorNoiseCheck.IsChecked == true;
+        pa.ChamferOutlineCorners = ChamferOutlineCornersCheck.IsChecked == true;
+
         pa.Enabled = PixelArtEnabledCheck.IsChecked == true;
         pa.PixelScale = Math.Clamp((int)Math.Round(PixelScaleSpinner.Value), 1, 16);
         pa.AlphaThreshold = Math.Clamp((int)Math.Round(AlphaThresholdSpinner.Value), 1, 254);
@@ -126,6 +147,10 @@ public partial class ExportSpritesheetDialog : Window
         CamYSpinner.IsEnabled = s.FitMode == ExportFitMode.ClipToFrame;
         ZoomSpinner.IsEnabled = s.FitMode != ExportFitMode.ScaleToFit;
         ColumnsSpinner.IsEnabled = !allInOne && s.Layout == SpritesheetLayout.Grid;
+        CleanupOptionsPanel.IsEnabled = pa.CleanupEnabled;
+        CornerCoveragePanel.IsEnabled = pa.CleanupEnabled && pa.SamplingMode == PixelSamplingMode.RotSpriteSupersample;
+        CleanupPassesSpinner.IsEnabled = pa.CleanupEnabled && pa.BumpClipLevel > 0;
+        GeneralCleanupMirrorCheck.IsEnabled = !s.TextureFiltering || pa.Enabled;
         PixelArtOptionsPanel.IsEnabled = pa.Enabled;
 
         PresetPalettePanel.Visibility = pa.PaletteMode == PixelPaletteMode.Preset ? Visibility.Visible : Visibility.Collapsed;
@@ -243,6 +268,24 @@ public partial class ExportSpritesheetDialog : Window
     private void SpinnerSettingsChanged(double _) => UpdatePreview();
     private void SettingsChanged(object sender, RoutedEventArgs e) => UpdatePreview();
     private void RefreshPreview_Click(object sender, RoutedEventArgs e) => UpdatePreview();
+
+    private void GeneralCleanupMirror_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _initializing = true;
+        CleanupEnabledCheck.IsChecked = GeneralCleanupMirrorCheck.IsChecked == true;
+        _initializing = false;
+        UpdatePreview();
+    }
+
+    private void CleanupEnabledCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _initializing = true;
+        GeneralCleanupMirrorCheck.IsChecked = CleanupEnabledCheck.IsChecked == true;
+        _initializing = false;
+        UpdatePreview();
+    }
 
     private void CenterOnCharacter_Click(object sender, RoutedEventArgs e)
     {
